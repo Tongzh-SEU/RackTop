@@ -130,3 +130,54 @@ it('retries after a read error and handles an empty log', async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
   expect(container.querySelector('.managed-log-inspector pre')!.textContent).toBe('日志暂时为空。')
 })
+
+it('keeps the last successful log and reading position through a failed poll and recovery', async () => {
+  await act(async () => container.querySelector<HTMLButtonElement>('[title="查看日志"]')!.click())
+  const pre = container.querySelector<HTMLPreElement>('.managed-log-inspector pre')!
+  Object.defineProperty(pre, 'scrollHeight', { value: 1000 })
+  Object.defineProperty(pre, 'clientHeight', { value: 200 })
+  await act(async () => {
+    pre.scrollTop = 400
+    pre.dispatchEvent(new Event('scroll'))
+  })
+  readLog.mockRejectedValueOnce(new Error('connection lost')).mockResolvedValueOnce('first line\nlatest line\nrecovered')
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+  expect(pre.textContent).toBe('first line\nlatest line')
+  expect(pre.scrollTop).toBe(400)
+  expect(container.querySelector('.managed-log-inspector [role="status"]')?.textContent).toContain('connection lost')
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+  expect(pre.textContent).toContain('recovered')
+  expect(pre.scrollTop).toBe(400)
+  expect(container.querySelector('.managed-log-inspector [role="status"]')?.textContent).toBeFalsy()
+})
+
+it('keeps follow paused when manually refreshing, then follows again at the bottom', async () => {
+  await act(async () => container.querySelector<HTMLButtonElement>('[title="查看日志"]')!.click())
+  const pre = container.querySelector<HTMLPreElement>('.managed-log-inspector pre')!
+  Object.defineProperty(pre, 'scrollHeight', { configurable: true, value: 1000 })
+  Object.defineProperty(pre, 'clientHeight', { value: 200 })
+  await act(async () => {
+    pre.scrollTop = 400
+    pre.dispatchEvent(new Event('scroll'))
+  })
+  const refresh = [...container.querySelectorAll<HTMLButtonElement>('.managed-log-inspector button')]
+    .find((button) => button.textContent === '刷新日志')!
+  let resolve!: (content: string) => void
+  readLog.mockReturnValueOnce(new Promise<string>((done) => { resolve = done }))
+  await act(async () => { refresh.click(); refresh.click() })
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+  expect(readLog).toHaveBeenCalledTimes(2)
+  expect(pre.textContent).toContain('first line')
+  await act(async () => resolve('first line\nlatest line\nmanual output'))
+  expect(pre.textContent).toContain('manual output')
+  expect(pre.scrollTop).toBe(400)
+  await act(async () => {
+    pre.scrollTop = 800
+    pre.dispatchEvent(new Event('scroll'))
+  })
+  Object.defineProperty(pre, 'scrollHeight', { value: 1200 })
+  readLog.mockResolvedValueOnce('new automatic output')
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+  expect(pre.textContent).toBe('new automatic output')
+  expect(pre.scrollTop).toBe(1200)
+})

@@ -155,10 +155,11 @@ export function ManagedProcessView({ servers, snapshots, projects, launchIntent,
   const [parametersOpen, setParametersOpen] = useState(false)
   const [collapsedProfileGroups, setCollapsedProfileGroups] = useState<Set<string>>(new Set())
   const [logRun, setLogRun] = useState<ManagedRun | null>(null)
-  const [logContent, setLogContent] = useState('')
-  const [loadingLog, setLoadingLog] = useState(false)
+  const [logContent, setLogContent] = useState<string | null>(null)
+  const [logError, setLogError] = useState('')
   const logElement = useRef<HTMLPreElement>(null)
   const followLog = useRef(true)
+  const refreshLog = useRef<(() => void) | null>(null)
   const [pendingStop, setPendingStop] = useState<ManagedRun | null>(null)
   const [pendingUnmanagedStop, setPendingUnmanagedStop] = useState<{ server: Server; group: UnmanagedProcessGroup } | null>(null)
   const [pendingAssociation, setPendingAssociation] = useState<{ server: Server; group: UnmanagedProcessGroup } | null>(null)
@@ -174,29 +175,39 @@ export function ManagedProcessView({ servers, snapshots, projects, launchIntent,
   useEffect(() => {
     if (!logRun) return
     let cancelled = false
+    let reading = false
     let timer: number | undefined
     const readLog = async () => {
+      if (reading || cancelled) return
+      window.clearTimeout(timer)
+      reading = true
       try {
         const content = await api.readManagedRunLog(logRun.serverId, logRun.id)
-        if (!cancelled) setLogContent(content)
-      } catch (reason) {
-        if (!cancelled) setLogContent(`无法读取日志：${String(reason).replace(/^Error:\s*/, '')}`)
-      } finally {
         if (!cancelled) {
-          setLoadingLog(false)
-          timer = window.setTimeout(readLog, 2_000)
+          setLogContent(content)
+          setLogError('')
         }
+      } catch (reason) {
+        if (!cancelled) setLogError(`无法读取日志：${String(reason).replace(/^Error:\s*/, '')}`)
+      } finally {
+        reading = false
+        if (!cancelled) timer = window.setTimeout(readLog, 2_000)
       }
     }
+    refreshLog.current = () => { void readLog() }
     void readLog()
-    return () => { cancelled = true; window.clearTimeout(timer) }
+    return () => {
+      cancelled = true
+      refreshLog.current = null
+      window.clearTimeout(timer)
+    }
   }, [logRun])
 
   useLayoutEffect(() => {
-    if (!loadingLog && followLog.current && logElement.current) {
+    if (logContent !== null && followLog.current && logElement.current) {
       logElement.current.scrollTop = logElement.current.scrollHeight
     }
-  }, [logRun, logContent, loadingLog])
+  }, [logRun, logContent])
 
   useEffect(() => {
     setRuns((current) => {
@@ -436,8 +447,8 @@ export function ManagedProcessView({ servers, snapshots, projects, launchIntent,
   function openLog(run: ManagedRun) {
     followLog.current = true
     setLogRun({ ...run })
-    setLogContent('')
-    setLoadingLog(true)
+    setLogContent(null)
+    setLogError('')
   }
 
   async function stopRun() {
@@ -623,7 +634,19 @@ export function ManagedProcessView({ servers, snapshots, projects, launchIntent,
       </section>
     </div>}
 
-    {logRun && <aside className="managed-log-inspector"><header><div><p className="eyebrow">实时日志</p><h2>{logRun.name}</h2></div><button className="icon-button" onClick={() => setLogRun(null)} aria-label="关闭"><X size={16} /></button></header><div className="managed-log-meta"><span>{servers.find((server) => server.id === logRun.serverId)?.name ?? '服务器已移除'}</span><span>{logRun.gpuIndices.length ? `GPU ${logRun.gpuIndices.join(', ')}` : 'CPU'}</span></div><pre ref={logElement} onScroll={(event) => { const element = event.currentTarget; followLog.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 1 }}>{loadingLog ? '正在读取远端日志…' : logContent || '日志暂时为空。'}</pre><footer><button className="button button--secondary" onClick={() => openLog(logRun)}><RefreshCw size={13} />刷新日志</button><button className="button button--primary" onClick={() => onOpenTerminal(logRun.serverId)}><TerminalSquare size={13} />打开终端</button></footer></aside>}
+    {logRun && <aside className="managed-log-inspector">
+      <header><div><p className="eyebrow">实时日志</p><h2>{logRun.name}</h2></div><button className="icon-button" onClick={() => setLogRun(null)} aria-label="关闭"><X size={16} /></button></header>
+      <div className="managed-log-meta">
+        <span>{servers.find((server) => server.id === logRun.serverId)?.name ?? '服务器已移除'}</span>
+        <span>{logRun.gpuIndices.length ? `GPU ${logRun.gpuIndices.join(', ')}` : 'CPU'}</span>
+        <span role="status">{logContent !== null ? logError : ''}</span>
+      </div>
+      <pre ref={logElement} onScroll={(event) => {
+        const element = event.currentTarget
+        followLog.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 1
+      }}>{logContent === null ? logError || '正在读取远端日志…' : logContent || '日志暂时为空。'}</pre>
+      <footer><button className="button button--secondary" onClick={() => refreshLog.current?.()}><RefreshCw size={13} />刷新日志</button><button className="button button--primary" onClick={() => onOpenTerminal(logRun.serverId)}><TerminalSquare size={13} />打开终端</button></footer>
+    </aside>}
 
     {pendingAssociation && <div className="scrim"><section className="sheet managed-association-sheet" role="dialog" aria-modal="true" aria-labelledby="managed-association-title"><header className="sheet__header"><div><p className="eyebrow">关联项目</p><h2 id="managed-association-title">将外部进程纳入任务视图</h2></div><button className="icon-button" onClick={() => setPendingAssociation(null)} aria-label="关闭"><X size={17} /></button></header><div className="managed-association-body"><div><span>当前进程</span><strong>{pendingAssociation.group.root.command}</strong><small>{pendingAssociation.server.name} · 根 PID {pendingAssociation.group.rootPid}</small></div><label>关联项目<select value={associationProjectId} onChange={(event) => setAssociationProjectId(event.target.value)}><option value="">请选择项目</option>{projects.filter((project) => project.kind === 'project').map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select></label><p>进程的工作目录和日志无法从当前采样中确定，关联后未知字段会显示为“未获取”。</p></div><footer className="sheet__footer"><button className="button button--secondary" onClick={() => setPendingAssociation(null)}>取消</button><button className="button button--primary" onClick={associateProcess} disabled={!associationProjectId}><FolderGit2 size={13} />确认关联</button></footer></section></div>}
 
