@@ -7,6 +7,11 @@
 - 切换到“指定 GPU”时清空自动推荐的选择，重复点击手动模式时保留已选 GPU。感谢 [LokHsu](https://github.com/LokHsu) 提交 [PR #166](https://github.com/Tongzh-SEU/RackTop/pull/166)。
 - 修复启动任务资源未选齐时警告图标错误显示为绿色的问题。感谢 [LokHsu](https://github.com/LokHsu) 提交 [PR #166](https://github.com/Tongzh-SEU/RackTop/pull/166)。
 - 支持按创建时间或更新时间排列启动配置，默认按创建时间升序。感谢 [LokHsu](https://github.com/LokHsu) 提交 [PR #174](https://github.com/Tongzh-SEU/RackTop/pull/174)。
+- 修复打开任务日志时停在顶部的问题，打开后直接定位到最新输出。 感谢 [LokHsu](https://github.com/LokHsu) 提交 [PR #182](https://github.com/Tongzh-SEU/RackTop/pull/182)。
+- 新增任务日志自动刷新，面板打开时可持续查看新输出。
+- 支持向上翻阅时暂停日志跟随，滚回底部后恢复跟随。
+- 修复手动刷新任务日志时跳回底部的问题，保留当前阅读位置。
+- 修复任务日志出现短暂 SSH 读取错误时清空面板的问题，保留最近一次成功读取的日志并提示错误。
 
 
 ## 1.26.3
