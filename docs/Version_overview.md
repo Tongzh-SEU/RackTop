@@ -7,7 +7,12 @@
 - 切换到“指定 GPU”时清空自动推荐的选择，重复点击手动模式时保留已选 GPU。感谢 [LokHsu](https://github.com/LokHsu) 提交 [PR #166](https://github.com/Tongzh-SEU/RackTop/pull/166)。
 - 修复启动任务资源未选齐时警告图标错误显示为绿色的问题。感谢 [LokHsu](https://github.com/LokHsu) 提交 [PR #166](https://github.com/Tongzh-SEU/RackTop/pull/166)。
 - 支持按创建时间或更新时间排列启动配置，默认按创建时间升序。感谢 [LokHsu](https://github.com/LokHsu) 提交 [PR #174](https://github.com/Tongzh-SEU/RackTop/pull/174)。
-
+- 修复点击应用内系统内存预警时无法打开对应服务器概览的问题。
+- 支持点击应用内显存占用预警打开对应服务器概览。
+- 修复 Windows 系统预警点击后只打开 RackTop 的问题。
+- 支持在 RackTop 运行时点击 macOS 系统预警打开对应服务器概览。
+- 支持在 RackTop 运行时点击 Linux 系统预警打开对应服务器概览。
+- 点击已移除服务器的通知时显示提示。
 
 ## 1.26.3
 
