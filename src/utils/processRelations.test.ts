@@ -35,12 +35,17 @@ describe('process relationships', () => {
   it('hides background account CPU usage when no RackTop task is attributed to the current user', () => {
     const withoutCurrentUserTasks = {
       ...snapshot,
-      system: { ...snapshot.system, currentUserCpuUtilization: 20.8 },
+      system: { ...snapshot.system, cpuUtilization: 30, currentUserCpuUtilization: 20.8 },
       processes: snapshot.processes.map((process) => ({ ...process, isCurrentUser: false })),
       cpuProcesses: snapshot.cpuProcesses.map((process) => ({ ...process, isCurrentUser: false })),
     }
 
     expect(visibleCurrentUserCpuUtilization(withoutCurrentUserTasks)).toBe(0)
-    expect(visibleCurrentUserCpuUtilization({ ...snapshot, system: { ...snapshot.system, currentUserCpuUtilization: 20.8 } })).toBe(20.8)
+    expect(visibleCurrentUserCpuUtilization({ ...snapshot, system: withoutCurrentUserTasks.system })).toBe(20.8)
+  })
+
+  it('suppresses a cached user sample above the total instead of drawing it at the total', () => {
+    const system = { ...snapshot.system, cpuUtilization: 8, currentUserCpuUtilization: 20.8 }
+    expect(visibleCurrentUserCpuUtilization({ ...snapshot, system })).toBe(0)
   })
 })

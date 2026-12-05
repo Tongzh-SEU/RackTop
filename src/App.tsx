@@ -94,7 +94,7 @@ import { FOREGROUND_STATUS_INTERVAL_MS, shouldCollectDetailData, shouldRecordHis
 import { deriveGpuMemoryStallWarnings, ignoredGpuMemoryStallGpus } from './utils/gpuMemoryWarnings'
 import { acquiredDataItems, interactionDurationSeconds, interactionVisualStatus } from './utils/activityLog'
 import { duplicateImportIndexes } from './utils/serverIdentity'
-import { currentUserProcessCount, visibleCurrentUserCpuUtilization } from './utils/processRelations'
+import { comparableCurrentUserCpuUtilization, currentUserProcessCount, visibleCurrentUserCpuUtilization } from './utils/processRelations'
 import { automaticFleetSort, FLEET_SORT_MODE_STORAGE_KEY, initialFleetSortMode, sortFleetServers, type FleetSort, type FleetSortMode } from './utils/fleetSort'
 import { afterNextPaint } from './utils/afterPaint'
 import { fitCardLayout } from './utils/cardLayout'
@@ -2173,6 +2173,14 @@ function SystemMemoryWarningDialog({ warning, onClose }: { warning: SystemMemory
   </WarningDialog>
 }
 
+function SystemMemoryMetric({ system, label, memoryPercent }: { system: Snapshot['system']; label: string; memoryPercent: number }) {
+  const rss = system.currentUserMemoryUsedBytes
+  const caption = system.memoryTotalBytes > 0 && rss != null && rss >= 2 * 1024 ** 3
+    ? `我的进程 RSS 合计（共享页可能重复） ${formatBytes(rss)}`
+    : undefined
+  return <MetricBar label={label} value={memoryPercent} detail={`${formatBytes(system.memoryUsedBytes)} / ${formatBytes(system.memoryTotalBytes)}`} accent="purple" caption={caption} />
+}
+
 export function CpuOverviewCard({ snapshot, memoryPercent, warning, onShowWarning, onOpen }: { snapshot: Snapshot; memoryPercent: number; warning?: SystemMemoryWarning; onShowWarning?: () => void; onOpen: () => void }) {
   const logicalCores = snapshot.system.cpuLogicalCores
   const normalizedLoad = logicalCores ? snapshot.system.load1 / logicalCores * 100 : null
@@ -2181,8 +2189,8 @@ export function CpuOverviewCard({ snapshot, memoryPercent, warning, onShowWarnin
     <article className={`panel gpu-card cpu-overview-card${warning ? ' gpu-card--warning' : ''}`}>
       <button type="button" className="gpu-card__open" onClick={onOpen} aria-label="查看 CPU 详情" />
       <PanelHeader title="CPU" subtitle={snapshot.system.cpuModel || 'CPU'} action={<span className="gpu-card__header-actions">{warning && <button type="button" className="gpu-card__warning" aria-label="查看系统 MEM 异常详情" title="查看具体问题" onClick={onShowWarning}><AlertCircle size={17} /></button>}<ChevronRight size={16} aria-hidden="true" /></span>} />
-      <MetricBar label="系统 MEM" value={memoryPercent} detail={`${formatBytes(snapshot.system.memoryUsedBytes)} / ${formatBytes(snapshot.system.memoryTotalBytes)}`} accent="purple" currentUserValue={snapshot.system.memoryTotalBytes > 0 && (snapshot.system.currentUserMemoryUsedBytes ?? 0) >= 2 * 1024 ** 3 ? snapshot.system.currentUserMemoryUsedBytes! / snapshot.system.memoryTotalBytes * 100 : 0} currentUserDetail={snapshot.system.currentUserMemoryUsedBytes != null ? formatBytes(snapshot.system.currentUserMemoryUsedBytes) : undefined} />
-      <MetricBar label="CPU UTL" value={snapshot.system.cpuUtilization} currentUserValue={currentUserCpuUtilization} currentUserDetail={`${currentUserCpuUtilization.toFixed(1)}%`} />
+      <SystemMemoryMetric system={snapshot.system} label="系统 MEM" memoryPercent={memoryPercent} />
+      <MetricBar label="CPU UTL" value={snapshot.system.cpuUtilization} percentageDigits={1} currentUserValue={currentUserCpuUtilization} currentUserDetail={`${currentUserCpuUtilization.toFixed(1)}%`} />
       <TelemetryGrid compact items={[
         snapshot.system.memoryAvailableBytes !== undefined && { label: '可用内存', value: formatBytes(snapshot.system.memoryAvailableBytes) },
         { label: '负载 / 线程', value: normalizedLoad === null ? snapshot.system.load1.toFixed(2) : `${normalizedLoad.toFixed(1)}%` },
@@ -2268,8 +2276,9 @@ export function GpuDetail({ snapshot, points, selectedGpuUuid, animateChart }: {
 }
 
 function CpuDetail({ snapshot, points, animateChart }: { snapshot: Snapshot; points: HistoryPoint[]; animateChart: boolean }) {
+  const currentUserCpuUtilization = comparableCurrentUserCpuUtilization(snapshot)
   const memoryPercent = snapshot.system.memoryTotalBytes ? snapshot.system.memoryUsedBytes / snapshot.system.memoryTotalBytes * 100 : 0
-  return <div className="content-stack"><ResourceTrend snapshot={snapshot} kind="cpu" title={snapshot.system.cpuModel || 'CPU'} animate={animateChart} /><section className="panel system-resource-panel"><PanelHeader icon={<MemoryStick />} title="系统资源" /><div className="resource-bars"><MetricBar label="CPU" value={snapshot.system.cpuUtilization} currentUserValue={snapshot.system.currentUserCpuUtilization} currentUserDetail={`${snapshot.system.currentUserCpuUtilization.toFixed(1)}%`} /><MetricBar label="内存" value={memoryPercent} detail={`${formatBytes(snapshot.system.memoryUsedBytes)} / ${formatBytes(snapshot.system.memoryTotalBytes)}`} accent="purple" currentUserValue={snapshot.system.memoryTotalBytes > 0 && (snapshot.system.currentUserMemoryUsedBytes ?? 0) >= 2 * 1024 ** 3 ? snapshot.system.currentUserMemoryUsedBytes! / snapshot.system.memoryTotalBytes * 100 : 0} currentUserDetail={snapshot.system.currentUserMemoryUsedBytes != null ? formatBytes(snapshot.system.currentUserMemoryUsedBytes) : undefined} /></div><div className="stat-row stat-row--border"><span><small>1 分钟负载</small><strong>{snapshot.system.load1.toFixed(2)}</strong></span><span><small>5 分钟负载</small><strong>{snapshot.system.load5.toFixed(2)}</strong></span><span><small>15 分钟负载</small><strong>{snapshot.system.load15.toFixed(2)}</strong></span><span><small>Swap</small><strong>{formatBytes(snapshot.system.swapUsedBytes)}</strong></span></div><TelemetryGrid items={[
+  return <div className="content-stack"><ResourceTrend snapshot={snapshot} kind="cpu" title={snapshot.system.cpuModel || 'CPU'} animate={animateChart} /><section className="panel system-resource-panel"><PanelHeader icon={<MemoryStick />} title="系统资源" /><div className="resource-bars"><MetricBar label="CPU" value={snapshot.system.cpuUtilization} percentageDigits={1} currentUserValue={currentUserCpuUtilization} currentUserDetail={`${currentUserCpuUtilization.toFixed(1)}%`} /><SystemMemoryMetric system={snapshot.system} label="内存" memoryPercent={memoryPercent} /></div><div className="stat-row stat-row--border"><span><small>1 分钟负载</small><strong>{snapshot.system.load1.toFixed(2)}</strong></span><span><small>5 分钟负载</small><strong>{snapshot.system.load5.toFixed(2)}</strong></span><span><small>15 分钟负载</small><strong>{snapshot.system.load15.toFixed(2)}</strong></span><span><small>Swap</small><strong>{formatBytes(snapshot.system.swapUsedBytes)}</strong></span></div><TelemetryGrid items={[
     snapshot.system.cpuPhysicalCores !== undefined && snapshot.system.cpuPhysicalCores > 0 && snapshot.system.cpuLogicalCores !== undefined && snapshot.system.cpuLogicalCores > 0 && { label: '核心 / 线程', value: `${snapshot.system.cpuPhysicalCores} / ${snapshot.system.cpuLogicalCores}` },
     snapshot.system.cpuFrequencyMhz !== undefined && snapshot.system.cpuFrequencyMhz > 0 && { label: '当前频率', value: formatClock(snapshot.system.cpuFrequencyMhz) },
     snapshot.system.cpuMaxFrequencyMhz !== undefined && snapshot.system.cpuMaxFrequencyMhz > 0 && { label: '最高频率', value: formatClock(snapshot.system.cpuMaxFrequencyMhz) },
