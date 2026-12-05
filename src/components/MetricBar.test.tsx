@@ -35,4 +35,9 @@ describe('MetricBar current-user marker', () => {
     expect(markup).toContain('你 18.5%')
     expect(markup).not.toContain('metric-bar__own"')
   })
+
+  it('shows the CPU total at the same precision as the individual usage', () => {
+    const markup = renderToStaticMarkup(<MetricBar label="CPU UTL" value={8.49} percentageDigits={1} currentUserValue={8.41} currentUserDetail="8.4%" />)
+    expect(markup).toContain('CPU UTL 8.5%，当前用户 8.4%')
+  })
 })

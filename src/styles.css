@@ -454,6 +454,7 @@ button.gpu-card:active { transform: scale(.99); }
 .metric-bar__header { display: flex; justify-content: space-between; margin-bottom: 6px; color: var(--text-secondary); font-size: calc(10px + var(--font-adjust, 0px)); }
 .metric-bar--with-own-marker .metric-bar__header { margin-bottom: 20px; }
 .metric-bar__value { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
+.metric-bar__caption { margin-top: 6px; color: var(--text-secondary); font-size: calc(10px + var(--font-adjust, 0px)); font-variant-numeric: tabular-nums; }
 .metric-bar__track { position: relative; height: 6px; border-radius: 999px; background: var(--surface-subtle); }
 .metric-bar__fill, .metric-bar__own { position: absolute; inset: 0 auto 0 0; border-radius: inherit; }
 .metric-bar__fill--blue { background: var(--blue); }.metric-bar__fill--green { background: var(--green); }.metric-bar__fill--orange { background: var(--orange); }.metric-bar__fill--red { background: var(--red); }.metric-bar__fill--purple { background: var(--purple); }
