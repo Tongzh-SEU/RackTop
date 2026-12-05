@@ -265,7 +265,7 @@ function evaluateAlerts(server: Server | undefined, snapshot: Snapshot, previous
   const notifyCondition = (category: ServerNotificationCategory, key: string, title: string, body: string) => {
     if (notified.has(key)) return
     notified.add(key)
-    if (allowsServerNotification(notificationSettings, category)) void api.notify(title, body)
+    if (allowsServerNotification(notificationSettings, category)) void api.notify(title, body, { serverId: snapshot.serverId })
   }
   const clearCondition = (key: string) => {
     delete since[key]
@@ -403,6 +403,15 @@ function App() {
   const [gpuMemoryStallWarnings, setGpuMemoryStallWarnings] = useState<GpuMemoryStallWarning[]>([])
   const [showReservationCenter, setShowReservationCenter] = useState(false)
   const [systemMemoryWarningServerId, setSystemMemoryWarningServerId] = useState<string | null>(null)
+  const [notificationTarget, setNotificationTarget] = useState<{ serverId: string; gpuUuid: string | null } | null>(null)
+  const openNotificationServer = useCallback((serverId: string, gpuUuid: string | null = null) => {
+    setShowReservationCenter(false)
+    setSystemMemoryWarningServerId(null)
+    setSelectedServerId(serverId)
+    setSelectedGpuUuid(gpuUuid)
+    setSelectedTab(gpuUuid ? 'gpu' : 'overview')
+    setMainView('server')
+  }, [])
   const systemMemoryWarningTrigger = useRef<HTMLElement | null>(null)
   const systemMemoryWarnings = useMemo(() => deriveSystemMemoryWarnings(servers, snapshots, settings?.systemMemoryThresholdPercent, ignoredSystemMemoryWarnings), [servers, snapshots, settings?.systemMemoryThresholdPercent, ignoredSystemMemoryWarnings])
   const activeSystemMemoryWarning = systemMemoryWarnings.find((warning) => warning.serverId === systemMemoryWarningServerId)
@@ -588,7 +597,7 @@ function App() {
         if (!notifiedConditions.current.has(key)) {
           notifiedConditions.current.add(key)
           const name = serverDisplayName(servers.find((server) => server.id === serverId)?.name ?? serverId)
-          if (allowsServerNotification(serverNotificationSettings[serverId], 'system')) void api.notify(`${name} 已离线`, `连续 ${failureCounts.current[serverId]} 次采集失败：${message}`)
+          if (allowsServerNotification(serverNotificationSettings[serverId], 'system')) void api.notify(`${name} 已离线`, `连续 ${failureCounts.current[serverId]} 次采集失败：${message}`, { serverId })
         }
       }
       setServers((current) => current.map((server) => server.id === serverId ? {
@@ -1022,18 +1031,20 @@ function App() {
     const unlisten = api.onNotificationAction((extra) => {
       const serverId = typeof extra.serverId === 'string' ? extra.serverId : null
       const gpuUuid = typeof extra.gpuUuid === 'string' ? extra.gpuUuid : null
-      if (!serverId || !gpuUuid) return
-      setSelectedServerId(serverId)
-      setSelectedGpuUuid(gpuUuid)
-      setSelectedTab('gpu')
-      setMainView('server')
-      if (api.isDesktop) {
-        void getCurrentWindow().show()
-        void getCurrentWindow().setFocus()
-      }
+      if (serverId) setNotificationTarget({ serverId, gpuUuid })
     })
     return () => { void unlisten.then((dispose) => dispose()) }
   }, [])
+
+  useEffect(() => {
+    if (!settings || !notificationTarget) return
+    setNotificationTarget(null)
+    if (servers.some((server) => server.id === notificationTarget.serverId)) {
+      openNotificationServer(notificationTarget.serverId, notificationTarget.gpuUuid)
+    } else {
+      setToast('通知对应的服务器已不在列表中')
+    }
+  }, [notificationTarget, openNotificationServer, servers, settings])
 
   useEffect(() => {
     if (!toast) return
@@ -1241,7 +1252,7 @@ function App() {
         defunct
           ? `${accelerator} ${warning.gpuIndex} 的 ${defunct.username}（PID ${defunct.pid}）已成为僵尸进程，仍占用 ${(warning.memoryUsedMb / 1024).toFixed(1)} GB`
           : `${accelerator} ${warning.gpuIndex} 占用 ${(warning.memoryUsedMb / 1024).toFixed(1)} GB，但 UTL 持续为 0`,
-        { serverId: warning.serverId, gpuUuid: warning.gpuUuid },
+        { serverId: warning.serverId },
       )
     }
     for (const id of notifiedGpuMemoryStalls.current) {
@@ -1931,7 +1942,7 @@ function App() {
       {serverPendingDelete && <DeleteServerDialog server={serverPendingDelete} onClose={() => setServerPendingDelete(null)} onDelete={(revokeSshAccess) => removeServer(serverPendingDelete, revokeSshAccess)} />}
       {processPendingTermination && <TerminateProcessDialog target={processPendingTermination} onClose={() => setProcessPendingTermination(null)} onTerminate={() => { const target = processPendingTermination; setProcessPendingTermination(null); setTerminatingProcess({ serverId: target.serverId, pid: target.process.pid }); void api.terminateProcess(target.serverId, target.process.pid).then(async (result) => { setToast(result); await refreshServer(target.serverId) }).catch((reason) => setToast(`结束 PID ${target.process.pid} 失败：${String(reason)}`)).finally(() => setTerminatingProcess(null)) }} />}
       {reservationEditor && <IdleReservationSheet reservation={reservationEditor.reservation} filters={reservationEditor.filters} availableGpuKeys={reservationEditorItems.filter((item) => item.available).map(({ server, gpu }) => idleReservationGpuKey(server.id, gpu.uuid))} onClose={() => setReservationEditor(null)} onSave={saveIdleReservation} />}
-      {showReservationCenter && <IdleReservationCenter reservations={idleReservations} warnings={gpuMemoryStallWarnings} systemMemoryWarnings={systemMemoryWarnings} onOpenSystemMemoryWarning={openSystemMemoryWarning} onIgnoreSystemMemoryWarning={(serverId) => setSystemMemoryIgnored(serverId, true)} onClose={() => setShowReservationCenter(false)} onEdit={(reservation) => { setShowReservationCenter(false); setReservationEditor({ filters: reservation.filters, reservation }) }} onStatusChange={setIdleReservationStatus} onClearPending={clearReservationPending} onDelete={removeIdleReservation} onIgnoreWarning={ignoreGpuMemoryStallWarning} />}
+      {showReservationCenter && <IdleReservationCenter reservations={idleReservations} warnings={gpuMemoryStallWarnings} systemMemoryWarnings={systemMemoryWarnings} onOpenServer={openNotificationServer} onIgnoreSystemMemoryWarning={(serverId) => setSystemMemoryIgnored(serverId, true)} onClose={() => setShowReservationCenter(false)} onEdit={(reservation) => { setShowReservationCenter(false); setReservationEditor({ filters: reservation.filters, reservation }) }} onStatusChange={setIdleReservationStatus} onClearPending={clearReservationPending} onDelete={removeIdleReservation} onIgnoreWarning={ignoreGpuMemoryStallWarning} />}
       {activeSystemMemoryWarning && <SystemMemoryWarningDialog warning={activeSystemMemoryWarning} onClose={closeSystemMemoryWarning} />}
       {quickTerminal && (() => { const accelerator = snapshots[quickTerminal.server.id] ? acceleratorLabel(snapshots[quickTerminal.server.id]) : 'GPU'; return <div className="scrim quick-terminal-scrim" onMouseDown={(event) => event.target === event.currentTarget && setQuickTerminal(null)}><section className="sheet quick-terminal-sheet" role="dialog" aria-modal="true" aria-label={`${quickTerminal.server.name}${quickTerminal.gpu ? ` ${accelerator} ${quickTerminal.gpu.index}` : ''} 终端`}><header className="sheet__header"><div><p className="eyebrow">{quickTerminal.gpu ? `${accelerator} 固定终端` : 'SSH 终端'}</p><h2>{quickTerminal.server.name}{quickTerminal.gpu ? ` · ${accelerator} ${quickTerminal.gpu.index}` : ''}</h2></div><button className="icon-button" onClick={() => setQuickTerminal(null)} aria-label="关闭"><X size={18} /></button></header><SshTerminal serverId={quickTerminal.server.id} serverName={quickTerminal.server.name} gpuIndex={quickTerminal.gpu?.index} acceleratorVendor={snapshots[quickTerminal.server.id]?.acceleratorVendor} onNotice={setToast} /></section></div> })()}
       {toast && <div className="toast" role="status"><AlertCircle size={17} /><span>{toast}</span><button onClick={() => setToast(null)} aria-label="关闭"><X size={14} /></button></div>}
@@ -2698,7 +2709,7 @@ function IdleReservationSheet({ reservation, filters, availableGpuKeys, onClose,
 
 const reservationStatusLabel: Record<IdleReservation['status'], string> = { active: '监测中', paused: '已暂停', completed: '已完成', expired: '已过期' }
 
-function IdleReservationCenter({ reservations, warnings, systemMemoryWarnings, onOpenSystemMemoryWarning, onIgnoreSystemMemoryWarning, onClose, onEdit, onStatusChange, onClearPending, onDelete, onIgnoreWarning }: { reservations: IdleReservation[]; warnings: GpuMemoryStallWarning[]; systemMemoryWarnings: SystemMemoryWarning[]; onOpenSystemMemoryWarning: (serverId: string) => void; onIgnoreSystemMemoryWarning: (serverId: string) => void; onClose: () => void; onEdit: (reservation: IdleReservation) => void; onStatusChange: (reservation: IdleReservation, status: IdleReservation['status']) => Promise<void>; onClearPending: (reservation: IdleReservation) => Promise<void>; onDelete: (reservationId: string) => Promise<void>; onIgnoreWarning: (warning: GpuMemoryStallWarning) => void }) {
+function IdleReservationCenter({ reservations, warnings, systemMemoryWarnings, onOpenServer, onIgnoreSystemMemoryWarning, onClose, onEdit, onStatusChange, onClearPending, onDelete, onIgnoreWarning }: { reservations: IdleReservation[]; warnings: GpuMemoryStallWarning[]; systemMemoryWarnings: SystemMemoryWarning[]; onOpenServer: (serverId: string) => void; onIgnoreSystemMemoryWarning: (serverId: string) => void; onClose: () => void; onEdit: (reservation: IdleReservation) => void; onStatusChange: (reservation: IdleReservation, status: IdleReservation['status']) => Promise<void>; onClearPending: (reservation: IdleReservation) => Promise<void>; onDelete: (reservationId: string) => Promise<void>; onIgnoreWarning: (warning: GpuMemoryStallWarning) => void }) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const activeCount = reservations.filter((reservation) => reservation.status === 'active').length
@@ -2714,12 +2725,12 @@ function IdleReservationCenter({ reservations, warnings, systemMemoryWarnings, o
       <div className="reservation-list">
         {systemMemoryWarnings.map((warning) => <div className="reservation-row reservation-row--warning" key={`system-memory:${warning.serverId}`}>
           <span className="reservation-row__status reservation-row__status--warning"><AlertCircle size={15} /></span>
-          <div className="reservation-row__content"><div><button type="button" className="reservation-warning-open" onClick={() => onOpenSystemMemoryWarning(warning.serverId)} aria-label={`查看 ${warning.serverName} 系统 MEM 异常详情`}><strong>{warning.serverName} · 系统 MEM</strong><ChevronRight size={13} aria-hidden="true" /></button><em>系统内存预警</em></div><p>系统 MEM 已使用 {formatBytes(warning.memoryUsedBytes)} / {formatBytes(warning.memoryTotalBytes)}，使用率 {warning.percent.toFixed(1)}%</p><small>超过 {warning.threshold}% 阈值</small></div>
+          <div className="reservation-row__content"><div><button type="button" className="reservation-warning-open" onClick={() => onOpenServer(warning.serverId)} aria-label={`打开 ${warning.serverName} 概览`}><strong>{warning.serverName} · 系统 MEM</strong><ChevronRight size={13} aria-hidden="true" /></button><em>系统内存预警</em></div><p>系统 MEM 已使用 {formatBytes(warning.memoryUsedBytes)} / {formatBytes(warning.memoryTotalBytes)}，使用率 {warning.percent.toFixed(1)}%</p><small>超过 {warning.threshold}% 阈值</small></div>
           <div className="reservation-row__actions"><button className="button button--secondary button--small" onClick={() => onIgnoreSystemMemoryWarning(warning.serverId)}>忽略</button></div>
         </div>)}
         {warnings.map((warning) => { const accelerator = acceleratorLabel(warning); return <div className="reservation-row reservation-row--warning" key={warning.id}>
           <span className="reservation-row__status reservation-row__status--warning"><AlertCircle size={15} /></span>
-          <div className="reservation-row__content"><div><strong>{gpuContextName(warning.serverName, warning.gpuIndex, warning.gpuName, accelerator)}</strong><em>显存占用预警</em></div><p>{warning.defunctProcesses.length ? `检测到僵尸 ${accelerator} 进程，仍占用 ${(warning.memoryUsedMb / 1024).toFixed(1)} / ${(warning.memoryTotalMb / 1024).toFixed(1)} GB 显存` : `${accelerator} MEM 已占用 ${(warning.memoryUsedMb / 1024).toFixed(1)} / ${(warning.memoryTotalMb / 1024).toFixed(1)} GB，但 UTL 为 0，已持续 ${Math.floor(warning.durationSeconds / 3600)} 小时`}</p><small>{warning.defunctProcesses.length ? `进程：${warning.defunctProcesses.map((process) => `${process.username}（PID ${process.pid}）`).join('、')}` : warning.usernames.length ? `用户：${warning.usernames.join('、')}` : '未识别到对应进程'}</small></div>
+          <div className="reservation-row__content"><div><button type="button" className="reservation-warning-open" onClick={() => onOpenServer(warning.serverId)} aria-label={`打开 ${warning.serverName} 概览`}><strong>{gpuContextName(warning.serverName, warning.gpuIndex, warning.gpuName, accelerator)}</strong><ChevronRight size={13} aria-hidden="true" /></button><em>显存占用预警</em></div><p>{warning.defunctProcesses.length ? `检测到僵尸 ${accelerator} 进程，仍占用 ${(warning.memoryUsedMb / 1024).toFixed(1)} / ${(warning.memoryTotalMb / 1024).toFixed(1)} GB 显存` : `${accelerator} MEM 已占用 ${(warning.memoryUsedMb / 1024).toFixed(1)} / ${(warning.memoryTotalMb / 1024).toFixed(1)} GB，但 UTL 为 0，已持续 ${Math.floor(warning.durationSeconds / 3600)} 小时`}</p><small>{warning.defunctProcesses.length ? `进程：${warning.defunctProcesses.map((process) => `${process.username}（PID ${process.pid}）`).join('、')}` : warning.usernames.length ? `用户：${warning.usernames.join('、')}` : '未识别到对应进程'}</small></div>
           <div className="reservation-row__actions"><button className="button button--secondary button--small" onClick={() => onIgnoreWarning(warning)}>忽略</button></div>
         </div> })}
         {reservations.map((reservation) => <div className="reservation-row" key={reservation.id}>

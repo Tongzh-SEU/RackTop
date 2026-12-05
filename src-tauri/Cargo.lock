@@ -3058,6 +3058,7 @@ dependencies = [
  "gio",
  "hyper-util",
  "keyring",
+ "notify-rust",
  "portable-pty",
  "reqwest",
  "ring",
@@ -3078,6 +3079,7 @@ dependencies = [
  "thiserror 2.0.19",
  "tokio",
  "uuid",
+ "windows",
  "windows-sys 0.61.2",
 ]
 
