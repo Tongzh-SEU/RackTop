@@ -1544,11 +1544,15 @@ fn window_close(window: tauri::WebviewWindow, terminals: State<'_, TerminalManag
     window.close().map_err(|error| error.to_string())
 }
 
+mod notification_activation;
+
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().manage(notification_activation::PendingActivation::new());
     // Register before other plugins and setup so duplicates cannot start collectors.
     #[cfg(any(target_os = "windows", target_os = "linux"))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _| {
+        #[cfg(windows)]
+        notification_activation::forward(app, _args.into_iter().skip(1));
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.show();
             let _ = window.unminimize();
@@ -1696,6 +1700,8 @@ pub fn run() {
             app_update::install_windows_update,
             list_servers,
             save_server,
+            notification_activation::send_server_notification,
+            notification_activation::take_notification_activation,
             list_server_notification_settings,
             save_server_notification_settings,
             delete_server,

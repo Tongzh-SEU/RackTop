@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { aggregateTelemetryPreview } from '../utils/telemetryPreview'
-import { isPermissionGranted, onAction, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
+import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
 import type { AppSettings, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation, InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult, ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck, ProjectSyncProgress, ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult, Server, ServerConfigExport, ServerConfigImportPreview, ServerConfigImportResult, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution } from '../types/models'
 import { clampPercent, gpuMemoryPercent, hasOtherUserGpuWorkload } from '../utils/gpu'
 import { normalizeIdleFilters } from '../utils/idleFilters'
@@ -11,6 +12,8 @@ import type { DiskScanState } from '../types/models'
 const demoDiskScans = new Map<string, DiskScanState>()
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+type NotificationTarget = { serverId: string; gpuUuid?: string | null; reservationId?: string }
 
 const now = Math.floor(Date.now() / 1000)
 const demoServers: Server[] = [
@@ -661,18 +664,33 @@ export const api = {
     if (isTauri) return invoke('get_managed_run_status', { serverId, runId, pid })
     return { status: 'running', exitCode: null }
   },
-  async notify(title: string, body: string, extra?: Record<string, unknown>): Promise<void> {
+  async notify(title: string, body: string, extra?: NotificationTarget): Promise<void> {
     if (!isTauri) return
     // Gate every notification path, including cleanup and connection failures.
     const enabled = () => api.getSettings().then((settings) => settings.idleNotificationsEnabled !== false).catch(() => false)
     if (!await enabled()) return
     let granted = await isPermissionGranted()
     if (!granted) granted = (await requestPermission()) === 'granted'
-    if (granted && await enabled()) sendNotification({ title, body, extra, autoCancel: true })
+    if (!granted || !await enabled()) return
+    if (extra?.serverId) {
+      try {
+        await invoke('send_server_notification', { title, body, target: extra })
+        return
+      } catch (error) {
+        console.error('无法发送带跳转的通知', error)
+      }
+    }
+    sendNotification({ title, body, extra, autoCancel: true })
   },
   async onNotificationAction(callback: (extra: Record<string, unknown>) => void): Promise<() => void> {
     if (!isTauri) return () => {}
-    const listener = await onAction((notification) => callback(notification.extra ?? {}))
-    return () => listener.unregister()
+    const receive = async () => {
+      const target = await invoke<NotificationTarget | null>('take_notification_activation')
+      if (target) callback(target)
+    }
+    const read = () => { void receive().catch((error) => console.error('无法读取通知跳转', error)) }
+    const unlisten = await listen('notification-activation', read)
+    read()
+    return unlisten
   },
 }

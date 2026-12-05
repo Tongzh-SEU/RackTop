@@ -83,6 +83,24 @@ function useMemory(percent: number) {
 }
 
 describe('system MEM warnings', () => {
+  it('opens the notified server after startup and leaves the view intact for a removed server', async () => {
+    let resolveServers!: (servers: Server[]) => void
+    vi.mocked(api.listServers).mockReturnValue(new Promise((resolve) => { resolveServers = resolve }))
+    let activate!: (extra: Record<string, unknown>) => void
+    vi.spyOn(api, 'onNotificationAction').mockImplementation(async (callback) => {
+      activate = callback
+      return () => {}
+    })
+    await render()
+    await act(async () => activate({ serverId: server.id }))
+    await act(async () => resolveServers([{ ...server, id: 'other-server', name: 'Other server' }, server]))
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('概览')
+    expect(container.querySelector('.server-detail-page')?.textContent).toContain(server.name)
+    await act(async () => activate({ serverId: 'deleted-server' }))
+    expect(container.textContent).toContain('通知对应的服务器已不在列表中')
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('概览')
+  })
+
   it('counts GPU and system memory warnings together and ignores them independently', async () => {
     useMemory(95)
     const gpu = { index: 0, uuid: 'GPU-mixed', name: 'NVIDIA A100', utilization: 0, memoryUtilization: 0, memoryUsedMb: 8192, memoryTotalMb: 81920, temperatureCelsius: 40, powerWatts: 50 }
@@ -94,6 +112,11 @@ describe('system MEM warnings', () => {
     const bell = container.querySelector<HTMLButtonElement>('[aria-label="预约与通知"]')!
     await act(async () => bell.click())
     expect(container.querySelector('.reservation-center-sheet h2')?.textContent).toContain('2 个预警')
+    const gpuLink = [...container.querySelectorAll<HTMLButtonElement>('.reservation-warning-open')].find((button) => button.textContent?.includes('A100'))!
+    await act(async () => gpuLink.click())
+    expect(container.querySelector('.reservation-center-sheet')).toBeNull()
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('概览')
+    await act(async () => bell.click())
     const memoryRow = [...container.querySelectorAll('.reservation-row--warning')].find((row) => row.textContent?.includes('系统 MEM'))!
     await act(async () => memoryRow.querySelector<HTMLButtonElement>('.reservation-row__actions button')!.click())
     expect(container.querySelector('.reservation-center-sheet h2')?.textContent).toContain('1 个预警')
@@ -153,17 +176,15 @@ describe('system MEM warnings', () => {
     expect(row.textContent).toContain('95.0%')
     const details = row.querySelector<HTMLButtonElement>('.reservation-warning-open')!
     await act(async () => details.click())
-    expect(container.querySelector('.gpu-warning-sheet')?.textContent).toContain('90%')
-    expect(container.querySelector('.gpu-warning-sheet')?.textContent).toContain('95.0%')
-    const done = container.querySelector<HTMLButtonElement>('.gpu-warning-sheet footer button')!
-    await act(async () => done.click())
-    const ignore = row.querySelector<HTMLButtonElement>('.reservation-row__actions button')!
+    expect(container.querySelector('.reservation-center-sheet')).toBeNull()
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('概览')
+    await act(async () => bell.click())
+    const ignore = container.querySelector<HTMLButtonElement>('.reservation-row--warning .reservation-row__actions button')!
     await act(async () => ignore.click())
     expect(container.querySelector('.reservation-row--warning')).toBeNull()
     expect(bell.querySelector('.notification-dot')).toBeNull()
     expect(JSON.parse(localStorage.getItem(IGNORED_SYSTEM_MEMORY_KEY)!)).toEqual([server.id])
     await act(async () => container.querySelector<HTMLButtonElement>('.reservation-center-sheet footer button')!.click())
-    await act(async () => container.querySelector<HTMLButtonElement>('.fleet-card__header')!.click())
     expect(container.querySelector('.cpu-overview-card.gpu-card--warning')).toBeNull()
     const config = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(b => b.textContent === '配置')!
     await act(async () => config.click())
@@ -186,7 +207,7 @@ describe('system MEM warnings', () => {
     useMemory(91)
     await render()
     expect(api.notify).toHaveBeenCalledTimes(1)
-    expect(api.notify).toHaveBeenCalledWith(expect.stringContaining('系统 MEM 告警'), expect.stringContaining('91.0%'))
+    expect(api.notify).toHaveBeenCalledWith(expect.stringContaining('系统 MEM 告警'), expect.stringContaining('91.0%'), { serverId: server.id })
     await act(async () => vi.advanceTimersByTimeAsync(1000))
     expect(api.notify).toHaveBeenCalledTimes(1)
     useMemory(90)
