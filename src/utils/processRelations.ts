@@ -10,8 +10,13 @@ export function currentUserAcceleratorCount(snapshot: Snapshot) {
   return new Set(snapshot.processes.filter((process) => process.isCurrentUser).map((process) => process.gpuUuid)).size
 }
 
+export function comparableCurrentUserCpuUtilization({ system }: Snapshot) {
+  const own = system.currentUserCpuUtilization
+  return Number.isFinite(own) && own > 0 && own <= system.cpuUtilization ? own : 0
+}
+
 export function visibleCurrentUserCpuUtilization(snapshot: Snapshot) {
-  return currentUserProcessCount(snapshot) > 0 ? snapshot.system.currentUserCpuUtilization : 0
+  return currentUserProcessCount(snapshot) > 0 ? comparableCurrentUserCpuUtilization(snapshot) : 0
 }
 
 export function processTaskRootPid(process: ProcessMetric | CpuProcessMetric, snapshot: Snapshot) {

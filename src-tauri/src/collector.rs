@@ -56,8 +56,21 @@ printf '__RACKTOP_UIDMIN__\n%s\n' "$uid_min";
 printf '__RACKTOP_HOST__\n'; hostname;
 printf '__RACKTOP_OS__\n'; if [ -r /etc/os-release ]; then . /etc/os-release; printf '%s|%s\n' "${ID:-unknown}" "${PRETTY_NAME:-Linux}"; else printf 'unknown|Linux\n'; fi;
 printf '__RACKTOP_CPUMODEL__\n'; if command -v lscpu >/dev/null 2>&1; then lscpu | awk -F: '/^Model name:/ {sub(/^[[:space:]]+/, "", $2); print $2; exit}'; else awk -F: '/^model name[[:space:]]*:/ {sub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo; fi;
+user_pids="$(ps -u "$(id -u)" -o pid= 2>/dev/null)";
+racktop_user_cpu_ticks() {
+  for cpu_pid in $user_pids; do
+    case "$cpu_pid" in ''|*[!0-9]*) continue ;; esac;
+    if IFS= read -r cpu_stat 2>/dev/null < "/proc/$cpu_pid/stat"; then
+      # Strip the process name, which can contain spaces and parentheses.
+      printf '%s %s\n' "$cpu_pid" "${cpu_stat##*) }";
+    fi;
+  done | awk 'NF >= 21 { printf "%s %s %.0f\n", $1, $21, $13 + $14 }';
+}
+# Bracket both per-process readings with the whole-system counters.
 printf '__RACKTOP_CPU1__\n'; head -n 1 /proc/stat;
+printf '__RACKTOP_USERCPU1__\n'; racktop_user_cpu_ticks;
 sleep 0.25;
+printf '__RACKTOP_USERCPU2__\n'; racktop_user_cpu_ticks;
 printf '__RACKTOP_CPU2__\n'; head -n 1 /proc/stat;
 printf '__RACKTOP_LOAD__\n'; cat /proc/loadavg;
 printf '__RACKTOP_MEM__\n'; grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo;
@@ -71,7 +84,6 @@ if [ "${RACKTOP_INCLUDE_DISKS:-1}" = "1" ]; then
     printf '%s|%s|%s|%s\n' "$mount" "$used" "$total" "$available";
   done | head -n 16;
 fi;
-printf '__RACKTOP_USERCPU__\n'; ps -u "$(id -un)" -o pcpu= 2>/dev/null | awk -v n="$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf 1)" '{s+=$1} END {printf "%.2f\n", (n>0?s/n:s+0)}';
 printf '__RACKTOP_USERMEM__\n'; if user_rss=$(ps -u "$(id -u)" -o rss= 2>/dev/null); then printf '%s\n' "$user_rss" | awk '{s+=$1} END {printf "%.0f\n", s*1024}'; fi;
 racktop_probe_npu;
 printf '__RACKTOP_ACCELERATOR__\n';
@@ -476,14 +488,19 @@ pub fn parse_snapshot(server_id: &str, output: &str) -> Result<Snapshot, String>
     let cpu2 = parse_cpu(first_line(&sections, "CPU2").ok_or("采集输出缺少 /proc/stat 第二次样本")?)?;
     let cpu_delta = cpu2.0.saturating_sub(cpu1.0);
     let idle_delta = cpu2.1.saturating_sub(cpu1.1);
-    let cpu_utilization = if cpu_delta > 0 { (1.0 - idle_delta as f64 / cpu_delta as f64) * 100.0 } else { 0.0 };
-    let mut system = SystemMetric { cpu_model, cpu_utilization: cpu_utilization.clamp(0.0, 100.0), ..Default::default() };
+    let busy_delta = cpu_delta.saturating_sub(idle_delta);
+    let cpu_percent = |ticks| if cpu_delta > 0 { ticks as f64 / cpu_delta as f64 * 100.0 } else { 0.0 };
+    let mut system = SystemMetric {
+        cpu_model,
+        cpu_utilization: cpu_percent(busy_delta),
+        current_user_cpu_utilization: cpu_percent(user_cpu_delta(&sections, busy_delta)),
+        ..Default::default()
+    };
     if let Some(load) = first_line(&sections, "LOAD") {
         let values: Vec<f64> = load.split_whitespace().take(3).map(parse_number).collect();
         if values.len() == 3 { system.load1 = values[0]; system.load5 = values[1]; system.load15 = values[2]; }
     }
     if let Some(memory) = sections.get("MEM") { parse_memory(memory, &mut system); }
-    system.current_user_cpu_utilization = first_line(&sections, "USERCPU").map(parse_number).unwrap_or_default();
     system.current_user_memory_used_bytes = first_line(&sections, "USERMEM").and_then(|value| value.trim().parse::<u64>().ok());
     let disks = sections.get("DISK").map(|lines| lines.iter().filter_map(|line| parse_disk(line).ok()).collect()).unwrap_or_default();
 
@@ -565,9 +582,30 @@ fn is_unified_memory_gpu(name: &str) -> bool {
 fn parse_cpu(line: &str) -> Result<(u64, u64), String> {
     let values: Vec<u64> = line.split_whitespace().skip(1).map(|value| value.parse().unwrap_or(0)).collect();
     if values.len() < 4 { return Err(format!("无效的 /proc/stat 输出：{line}")); }
-    let total = values.iter().sum();
+    // Guest ticks are already included in user and nice.
+    let total = values.iter().take(8).sum();
     let idle = values.get(3).copied().unwrap_or(0) + values.get(4).copied().unwrap_or(0);
     Ok((total, idle))
+}
+
+fn user_cpu_delta(sections: &HashMap<String, Vec<String>>, busy_delta: u64) -> u64 {
+    fn sample(lines: Option<&Vec<String>>) -> HashMap<(u32, u64), u64> {
+        lines.into_iter().flatten().filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let pid = fields.next()?.parse().ok()?;
+            let started = fields.next()?.parse().ok()?;
+            let ticks = fields.next()?.parse().ok()?;
+            Some(((pid, started), ticks))
+        }).collect()
+    }
+
+    let first = sample(sections.get("USERCPU1"));
+    let last = sample(sections.get("USERCPU2"));
+    // Only attribute processes present at both reads. Start time rejects reused PIDs.
+    let ticks = last.iter().filter_map(|(process, ticks)| {
+        ticks.checked_sub(*first.get(process)?)
+    }).fold(0u64, u64::saturating_add);
+    if ticks <= busy_delta { ticks } else { 0 }
 }
 
 fn parse_memory(lines: &[String], system: &mut SystemMetric) {
@@ -917,6 +955,25 @@ mod tests {
     const SAMPLE: &str = "__RACKTOP_USER__\ntongzh\n__RACKTOP_UIDMIN__\n1000\n__RACKTOP_HOST__\ngpu-box\n__RACKTOP_OS__\nubuntu|Ubuntu 22.04 LTS\n__RACKTOP_CPUMODEL__\nAMD EPYC 9654 96-Core Processor\n__RACKTOP_CPU1__\ncpu 100 0 20 880 0 0 0\n__RACKTOP_CPU2__\ncpu 120 0 30 950 0 0 0\n__RACKTOP_LOAD__\n0.06 0.11 0.09 1/100 1\n__RACKTOP_MEM__\nMemTotal: 100000 kB\nMemAvailable: 75000 kB\nSwapTotal: 1000 kB\nSwapFree: 900 kB\n__RACKTOP_USERCPU__\n5.50\n__RACKTOP_NVIDIA__\navailable\n__RACKTOP_GPU__\n0, NVIDIA GeForce RTX 4090 D, GPU-abc, 25, 10, 2048, 24564, 48, 110.5\n__RACKTOP_GPUPROC__\nGPU-abc, 4242, python, 2048\n__RACKTOP_GPUPMON__\n# gpu pid type sm mem\n0 4242 C 73 41 - - - - 2048 0 python\n__RACKTOP_PS__\ntongzh 1000 4242 1 4242 12.5 2.0 204800 01:20 python train.py\ntongzh 1000 4343 4242 4242 1.5 1.5 2097152 00:10 python data-loader.py\ntongzh 1000 5000 1 5000 0.8 1.2 1572864 00:30 python cpu-task.py\ntongzh 1000 5500 1 5500 0.9 0.5 1048576 00:20 python small-task.py\ntongzh 1000 5800 1 5800 1.2 1.4 1468006 00:20 /usr/bin/python3 /usr/bin/nvitop\ntongzh 1000 5900 1 5900 1.1 1.5 1572864 00:20 /home/tongzh/.vscode-server/bin/node server-main.js\ntongzh 1000 6000 1 6000 0.7 1.1 1153434 10:00 /usr/lib/systemd/systemd --user\nroot 0 99 1 99 0.2 1.2 1258291 10:00 systemd-worker\n__RACKTOP_END__\n";
 
     #[test]
+    fn measures_current_user_cpu_from_busy_ticks_in_the_same_collection() {
+        let input = SAMPLE.replace(
+            "__RACKTOP_USERCPU__\n5.50",
+            "__RACKTOP_USERCPU1__\n42 50 100\n43 60 900\n44 70 23\n45 90 30\n__RACKTOP_USERCPU2__\n42 50 115\n43 61 950\n45 90 28\n46 91 500",
+        );
+        let snapshot = parse_snapshot("s", &input).unwrap();
+        assert!((snapshot.system.cpu_utilization - 30.0).abs() < 0.01);
+        assert!((snapshot.system.current_user_cpu_utilization - 15.0).abs() < 0.01);
+        let outside_window = input.replace("42 50 115", "42 50 131");
+        assert_eq!(parse_snapshot("s", &outside_window).unwrap().system.current_user_cpu_utilization, 0.0);
+        assert_eq!(parse_snapshot("s", SAMPLE).unwrap().system.current_user_cpu_utilization, 0.0);
+    }
+
+    #[test]
+    fn system_cpu_does_not_count_guest_ticks_twice() {
+        assert_eq!(parse_cpu("cpu 100 10 20 700 30 5 8 12 50 8").unwrap(), (885, 730));
+    }
+
+    #[test]
     fn parses_current_user_memory_without_using_filtered_process_rows() {
         let with_memory = SAMPLE.replace("__RACKTOP_NVIDIA__", "__RACKTOP_USERMEM__\n20480000\n__RACKTOP_NVIDIA__");
         assert_eq!(parse_snapshot("s", &with_memory).unwrap().system.current_user_memory_used_bytes, Some(20_480_000));
@@ -1129,9 +1186,11 @@ mod tests {
     }
 
     #[test]
-    fn user_cpu_collection_cannot_be_parsed_as_an_awk_file_redirect() {
-        assert!(REMOTE_SCRIPT.contains("printf \"%.2f\\n\", (n>0?s/n:s+0)"));
-        assert!(!REMOTE_SCRIPT.contains("printf \"%.2f\\n\", n>0?s/n:s+0"));
+    fn cpu_collection_brackets_process_samples_with_system_counters() {
+        let sections = ["CPU1", "USERCPU1", "USERCPU2", "CPU2"]
+            .map(|name| REMOTE_SCRIPT.find(&format!("__RACKTOP_{name}__")).unwrap());
+        assert!(sections.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(!REMOTE_SCRIPT.contains("__RACKTOP_USERCPU__"));
     }
 
     #[test]
