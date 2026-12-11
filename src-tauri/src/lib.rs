@@ -3,6 +3,7 @@ mod config_transfer;
 #[cfg(target_os = "linux")]
 mod linux_app_update;
 pub mod collector;
+mod collection_limiter;
 mod host_key;
 pub mod models;
 mod process_lifetime;
@@ -532,8 +533,10 @@ async fn verify_ssh_setup(draft: ServerDraft) -> Result<(), String> {
 
 #[tauri::command]
 async fn collect_server(
+    app: AppHandle,
     database: State<'_, Database>,
     logs: State<'_, InteractionLogStore>,
+    limiter: State<'_, collection_limiter::CollectionLimiter>,
     client_identity: State<'_, remote_history::ClientIdentity>,
     server_id: String,
     include_processes: bool,
@@ -541,7 +544,27 @@ async fn collect_server(
     record_history: bool,
     allow_credential_prompt: bool,
 ) -> Result<Snapshot, String> {
+    let prepared_id = server_id.clone();
+    let (permit, (password, revision)) = limiter.prepare(&server_id, move || {
+        let database = app.state::<Database>();
+        let revision = database.ssh_route_revision(&prepared_id)?;
+        let server = database.get_server(&prepared_id)?;
+        let password = if server.auth_method == "password" {
+            database.get_password(&prepared_id, allow_credential_prompt)?
+        } else { None };
+        if database.ssh_route_revision(&prepared_id)? != revision {
+            return Err("连接配置已更新，请重新采集".into());
+        }
+        Ok((password, revision))
+    }).await?;
+    // A queued request must not combine old credentials with an edited target.
+    if database.ssh_route_revision(&server_id)? != revision {
+        return Err("连接配置已更新，请重新采集".into());
+    }
     let server = database.get_server(&server_id)?;
+    if database.ssh_route_revision(&server_id)? != revision {
+        return Err("连接配置已更新，请重新采集".into());
+    }
     let log_id = logs.begin(
         &server,
         collector::collection_display_command(
@@ -551,26 +574,16 @@ async fn collect_server(
             client_identity.as_str(),
         ),
     );
-    let password = match if server.auth_method == "password" {
-        database.get_password(&server_id, allow_credential_prompt)
-    } else {
-        Ok(None)
-    } {
-        Ok(password) => password,
-        Err(error) => {
-            logs.finish(log_id, 0, 0, Some(error.clone()));
-            return Err(error);
-        }
-    };
-    match collector::collect_with_password_detailed(
+    let outcome = collector::collect_with_password_detailed(
         &server,
         password.as_deref(),
         include_processes,
         include_disks,
         client_identity.as_str(),
     )
-    .await
-    {
+    .await;
+    drop(permit);
+    match outcome {
         Ok(collected) => {
             let response_bytes = collected.response_bytes;
             let snapshot = collected.snapshot;
@@ -1583,6 +1596,7 @@ pub fn run() {
             app.manage(config_transfer::ConfigTransferState::default());
             app.manage(TerminalManager::default());
             app.manage(disk_scan::DiskScanManager::default());
+            app.manage(collection_limiter::CollectionLimiter::default());
             app.manage(InteractionLogStore::default());
             #[cfg(target_os = "windows")]
             app.manage(tray_theme::WindowsTrayState::default());
