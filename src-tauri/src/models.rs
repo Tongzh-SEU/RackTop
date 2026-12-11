@@ -291,6 +291,11 @@ pub struct DiskMetric {
     pub available_bytes: u64,
     #[serde(default)]
     pub current_user_used_bytes: Option<u64>,
+    /// Remote clock, last successful independent network-capacity query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity_collected_at: Option<i64>,
+    #[serde(default)]
+    pub capacity_stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -10,9 +10,9 @@ use tokio::{io::AsyncWriteExt, process::Command, time::{timeout, Duration}};
 // rejects changed keys. Apply the same policy to collection, history and hops.
 pub(crate) const HOST_KEY_CHECKING: &str = "StrictHostKeyChecking=accept-new";
 
-const REMOTE_SCRIPT: &str = concat!(include_str!("../assets/ascend-collector.sh"), r#"export LANG=C LC_ALL=C;
+const REMOTE_SCRIPT: &str = concat!(include_str!("../assets/ascend-collector.sh"), include_str!("../assets/mount-safety.sh"), include_str!("../assets/network-capacity.sh"), r#"export LANG=C LC_ALL=C;
 cleanup_marker="$HOME/.racktop/.cleanup-usercpu-redirection-v1";
-if [ ! -e "$cleanup_marker" ]; then
+if racktop_local_path "$HOME" 1 && [ ! -e "$cleanup_marker" ]; then
   cleanup_lock="$HOME/.racktop/.cleanup-usercpu-redirection-v1.lock";
   if mkdir -p "$HOME/.racktop" && chmod 700 "$HOME/.racktop" && mkdir "$cleanup_lock" 2>/dev/null; then
     (
@@ -49,7 +49,7 @@ if [ ! -e "$cleanup_marker" ]; then
     command -v ionice >/dev/null 2>&1 && ionice -c 3 -p "$cleanup_pid" >/dev/null 2>&1 || true;
   fi;
 fi;
-if [ "${RACKTOP_REMOTE_HISTORY:-0}" = "1" ]; then history_state="${RACKTOP_STATE_DIR:?}"; client_state="${RACKTOP_CLIENT_STATE_DIR:-$history_state}"; [ ! -d "$client_state" ] || touch "$client_state/.client-heartbeat"; fi;
+if [ "${RACKTOP_REMOTE_HISTORY:-0}" = "1" ]; then history_state="${RACKTOP_STATE_DIR:?}"; client_state="${RACKTOP_CLIENT_STATE_DIR:-$history_state}"; ! racktop_local_path "$client_state" || [ ! -d "$client_state" ] || touch "$client_state/.client-heartbeat"; fi;
 printf '__RACKTOP_USER__\n'; id -un;
 uid_min="$(awk '$1 == "UID_MIN" { print $2; exit }' /etc/login.defs 2>/dev/null)"; uid_min="${uid_min:-1000}";
 printf '__RACKTOP_UIDMIN__\n%s\n' "$uid_min";
@@ -76,13 +76,12 @@ printf '__RACKTOP_LOAD__\n'; cat /proc/loadavg;
 printf '__RACKTOP_MEM__\n'; grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo;
 if [ "${RACKTOP_INCLUDE_DISKS:-1}" = "1" ]; then
   printf '__RACKTOP_DISK__\n';
-  if ! disk_rows="$(timeout -k 1 3 df -P -k -x tmpfs -x devtmpfs 2>/dev/null)"; then
-    disk_rows="$(timeout -k 1 3 df -P -k -l -x tmpfs -x devtmpfs 2>/dev/null || true)";
-  fi;
+  disk_rows="$(timeout -k 1 3 df -P -k -l -x tmpfs -x devtmpfs 2>/dev/null || true)";
   printf '%s\n' "$disk_rows" | awk 'NR > 1 && $2 ~ /^[0-9]+$/ { print $6 "|" $3 "|" $2 "|" $4 }' | while IFS='|' read -r mount used total available; do
     case "$mount" in /sys|/sys/*|/proc|/proc/*|/dev|/dev/*|/run|/run/*|/boot/efi|/boot/efi/*|/snap/*|/var/lib/docker/*|/var/lib/containers/*|/var/lib/kubelet/*) continue ;; esac
     printf '%s|%s|%s|%s\n' "$mount" "$used" "$total" "$available";
   done | head -n 16;
+  racktop_network_capacity;
 fi;
 printf '__RACKTOP_USERMEM__\n'; if user_rss=$(ps -u "$(id -u)" -o rss= 2>/dev/null); then printf '%s\n' "$user_rss" | awk '{s+=$1} END {printf "%.0f\n", s*1024}'; fi;
 racktop_probe_npu;
@@ -230,7 +229,7 @@ fn remote_history_state_assignment(server: &Server, client_id: &str) -> String {
 }
 
 // Runs on a separate SSH request: slow directory traversal never gates a snapshot.
-const DISK_USAGE_SCRIPT: &str = include_str!("../assets/disk-usage.sh");
+const DISK_USAGE_SCRIPT: &str = concat!(include_str!("../assets/mount-safety.sh"), include_str!("../assets/disk-usage.sh"));
 
 pub async fn scan_disk_usage<F>(server: &Server, password: Option<&str>, mounts: &[String], mut update: F) -> Result<(), crate::disk_scan::MountScanStatus>
 where F: FnMut(crate::disk_scan::MountScan) -> Result<(), String> {
@@ -239,8 +238,8 @@ where F: FnMut(crate::disk_scan::MountScan) -> Result<(), String> {
     let (mut command, target) = configured_ssh_command(server, password).map_err(|_| MountScanStatus::ConnectionFailed)?;
     // flock remains inherited by du if an uninterruptible filesystem read survives timeout.
     let script = format!(
-        "mkdir -p \"$HOME/.racktop\" && script=$(mktemp) && trap 'rm -f \"$script\"' EXIT HUP INT TERM && printf %s {} > \"$script\" && flock -E 75 -n \"$HOME/.racktop/.disk-usage.lock\" timeout -k 1 3600 sh \"$script\" {}",
-        shell_quote(DISK_USAGE_SCRIPT), mounts.iter().map(|mount| shell_quote(mount)).collect::<Vec<_>>().join(" "),
+        "{} state=$(racktop_disk_state_dir) || exit 75; script=$(mktemp \"$state/usage.XXXXXX\") && trap 'rm -f \"$script\"' EXIT HUP INT TERM && printf %s {} > \"$script\" && flock -E 75 -n \"$state/usage.lock\" timeout -k 1 3600 sh \"$script\" {}",
+        include_str!("../assets/mount-safety.sh"), shell_quote(DISK_USAGE_SCRIPT), mounts.iter().map(|mount| shell_quote(mount)).collect::<Vec<_>>().join(" "),
     );
     command.arg(target).arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|_| MountScanStatus::ConnectionFailed)?;
@@ -293,7 +292,7 @@ fn parse_disk_scan(line: &str, mounts: &[String]) -> Option<crate::disk_scan::Mo
         let user_bytes = bytes(5)?;
         if used_bytes > total_bytes || available_bytes > total_bytes { return None; }
         collected_at = Some(fields.get(6)?.parse::<i64>().ok()?);
-        result = Some(DiskMetric { mount_point: mount_point.clone(), used_bytes, total_bytes, available_bytes, current_user_used_bytes: Some(user_bytes.min(used_bytes)) });
+        result = Some(DiskMetric { mount_point: mount_point.clone(), used_bytes, total_bytes, available_bytes, current_user_used_bytes: Some(user_bytes.min(used_bytes)), capacity_collected_at: None, capacity_stale: false });
     }
     Some(MountScan { mount_point, status, result, collected_at })
 }
@@ -542,13 +541,18 @@ pub fn parse_snapshot(server_id: &str, output: &str) -> Result<Snapshot, String>
 
 fn parse_disk(line: &str) -> Result<DiskMetric, String> {
     let fields: Vec<&str> = line.split('|').collect();
-    if !(4..=5).contains(&fields.len()) || !is_visible_disk_mount(fields[0]) { return Err("磁盘采样记录无效".into()); }
+    if !matches!(fields.len(), 4 | 5 | 7) || !is_visible_disk_mount(fields[0]) { return Err("磁盘采样记录无效".into()); }
     let used_kb = fields[1].parse::<u64>().map_err(|_| "磁盘已用空间无效".to_string())?;
     let total_kb = fields[2].parse::<u64>().map_err(|_| "磁盘总空间无效".to_string())?;
     let available_kb = fields[3].parse::<u64>().map_err(|_| "磁盘可用空间无效".to_string())?;
-    if total_kb == 0 || used_kb > total_kb { return Err("磁盘容量范围无效".into()); }
+    if total_kb == 0 || used_kb > total_kb || available_kb > total_kb { return Err("磁盘容量范围无效".into()); }
     let current_user_used_bytes = fields.get(4).and_then(|value| value.parse::<u64>().ok()).map(|value| value.min(used_kb).saturating_mul(1024));
-    Ok(DiskMetric { mount_point: fields[0].to_string(), used_bytes: used_kb.saturating_mul(1024), total_bytes: total_kb.saturating_mul(1024), available_bytes: available_kb.saturating_mul(1024), current_user_used_bytes })
+    let capacity_collected_at = if fields.len() == 7 {
+        Some(fields[5].parse::<i64>().ok().filter(|time| *time > 0).ok_or("磁盘采样时间无效")?)
+    } else { None };
+    if fields.len() == 7 && !matches!(fields[6], "0" | "1") { return Err("磁盘缓存状态无效".into()); }
+    let capacity_stale = fields.get(6).is_some_and(|value| *value == "1");
+    Ok(DiskMetric { mount_point: fields[0].to_string(), used_bytes: used_kb.saturating_mul(1024), total_bytes: total_kb.saturating_mul(1024), available_bytes: available_kb.saturating_mul(1024), current_user_used_bytes, capacity_collected_at, capacity_stale })
 }
 
 fn is_visible_disk_mount(mount: &str) -> bool {
@@ -1194,10 +1198,22 @@ mod tests {
     }
 
     #[test]
-    fn disk_collection_falls_back_to_local_filesystems_when_a_network_mount_stalls() {
-        assert!(REMOTE_SCRIPT.contains("timeout -k 1 3 df -P -k -x tmpfs -x devtmpfs"));
+    fn disk_collection_never_queries_all_mounts_on_the_snapshot_path() {
+        assert!(!REMOTE_SCRIPT.contains("df -P -k -x tmpfs -x devtmpfs"));
+        assert!(REMOTE_SCRIPT.contains("racktop_network_capacity;"));
         assert!(REMOTE_SCRIPT.contains("df -P -k -l -x tmpfs -x devtmpfs"));
         assert!(!REMOTE_SCRIPT.contains("du -"));
+    }
+
+    #[test]
+    fn network_capacity_keeps_timestamp_and_staleness_without_claiming_user_usage() {
+        let disk = parse_disk("/net/share|40|100|60||123|1").unwrap();
+        assert_eq!(disk.capacity_collected_at, Some(123));
+        assert!(disk.capacity_stale);
+        assert_eq!(disk.current_user_used_bytes, None);
+        assert!(!parse_disk("/net/share|40|100|60||124|0").unwrap().capacity_stale);
+        assert!(parse_disk("/net/share|40|100|60||bad|1").is_err());
+        assert_eq!(parse_disk("/data|40|100|60").unwrap().capacity_collected_at, None);
     }
 
     #[test]

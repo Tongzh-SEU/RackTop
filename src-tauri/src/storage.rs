@@ -6118,7 +6118,7 @@ mod tests {
             state.prepare(&["/data".into(), "/slow".into()], 100, false);
             state.mounts[0].status = MountScanStatus::Success;
             state.mounts[0].collected_at = Some(110);
-            state.mounts[0].result = Some(crate::models::DiskMetric { mount_point: "/data".into(), total_bytes: 100, used_bytes: 40, available_bytes: 50, current_user_used_bytes: Some(10) });
+            state.mounts[0].result = Some(crate::models::DiskMetric { mount_point: "/data".into(), total_bytes: 100, used_bytes: 40, available_bytes: 50, current_user_used_bytes: Some(10), capacity_collected_at: None, capacity_stale: false });
             db.save_disk_scan(&state).unwrap();
         }
         let db = Database::open(&path).unwrap();

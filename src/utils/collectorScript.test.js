@@ -24,12 +24,14 @@ test.skipIf(process.platform === 'win32')('directory usage pairs du with subsequ
   writeFileSync(join(directory, 'stat'), '#!/bin/sh\necho 1:1\n', { mode: 0o700 })
   writeFileSync(join(directory, 'timeout'), '#!/bin/sh\n[ "$3" = 600 ] || exit 2\nshift 3\nexec "$@"\n', { mode: 0o700 })
   const script = join(directory, 'scan.sh')
-  writeFileSync(script, readFileSync('src-tauri/assets/disk-usage.sh', 'utf8'))
+  writeFileSync(script, readFileSync('src-tauri/assets/mount-safety.sh', 'utf8') + readFileSync('src-tauri/assets/disk-usage.sh', 'utf8'))
+  const mountinfo = join(directory, 'mountinfo')
+  writeFileSync(mountinfo, '1 0 8:1 / / rw - ext4 /dev/test rw\n')
   const log = join(directory, 'log')
   const run = (du, environment = {}) => {
     writeFileSync(log, '')
     writeFileSync(join(directory, 'du'), `#!/bin/sh\necho du >> "$TEST_LOG"\n[ "$#" = 3 ] || exit 2\n${du}\n`, { mode: 0o700 })
-    return spawnSync('sh', [script, directory], { env: { ...process.env, HOME: home, TEST_MOUNT: directory, TEST_LOG: log, PATH: `${directory}:/usr/bin:/bin`, ...environment }, encoding: 'utf8', timeout: 10000 })
+    return spawnSync('sh', [script, directory], { env: { ...process.env, HOME: home, TEST_MOUNT: directory, TEST_LOG: log, RACKTOP_MOUNTINFO: mountinfo, PATH: `${directory}:/usr/bin:/bin`, ...environment }, encoding: 'utf8', timeout: 10000 })
   }
   expect(run('printf "42 /fake\\n"').stdout).toMatch(/^0\|scanning\n0\|success\|40\|100\|60\|42\|\d+\n$/)
   expect(readFileSync(log, 'utf8')).toBe('du\ndf\n')

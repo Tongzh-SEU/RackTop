@@ -233,6 +233,8 @@ mod tests {
                 total_bytes: 100,
                 available_bytes: 50,
                 current_user_used_bytes: Some(20),
+                capacity_collected_at: None,
+                capacity_stale: false,
             }),
             collected_at: Some(110),
         });

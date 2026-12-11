@@ -2,6 +2,7 @@ export LANG=C LC_ALL=C
 if [ "$1" = --mount ]; then
   mount=$2
   seen=$3
+  racktop_local_path "$mount" || { printf 'unrecognized\n'; exit 0; }
   current_user=$(id -un) || exit 1
   errors=$(mktemp) || exit 1
   trap 'rm -f "$errors"' EXIT HUP INT TERM
@@ -10,8 +11,10 @@ if [ "$1" = --mount ]; then
   }
   [ -x "$mount" ] || { printf 'permissionDenied\n'; exit 0; }
   duplicate=0
+  unsafe_candidate=0
   set --
   for path in "$HOME" "$mount/$current_user" "$mount/home/$current_user"; do
+    racktop_local_path "$path" 1 || { unsafe_candidate=1; continue; }
     [ -d "$path" ] || continue
     canonical=$(readlink -f -- "$path" 2>"$errors") || { failure; exit 0; }
     discovery=$(df --output=target -- "$canonical" 2>"$errors") || { failure; exit 0; }
@@ -40,6 +43,7 @@ if [ "$1" = --mount ]; then
       printf 'duplicate\n'
       exit 0
     fi
+    [ "$unsafe_candidate" = 0 ] || { printf 'unrecognized\n'; exit 0; }
     # A missing user directory means this user owns no files on the mount.
     # It is a valid zero result; failures from the actual scan still use the
     # explicit failure/permission states below.

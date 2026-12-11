@@ -45,14 +45,16 @@ export function StorageSection({ serverId, disks }: { serverId: string; disks: D
   const [requesting, setRequesting] = useState(false)
   const [refreshRevision, setRefreshRevision] = useState(0)
   const [capacity, setCapacity] = useState<DiskMetric[] | null>(null)
+  useEffect(() => { setCapacity(null) }, [disks])
   const inFlight = useRef(false)
   const mounted = useRef(true)
-  const mountsKey = JSON.stringify(disks.map((disk) => disk.mountPoint))
+  const mountsKey = JSON.stringify(disks.filter((disk) => disk.capacityCollectedAt == null).map((disk) => disk.mountPoint))
   useEffect(() => {
     mounted.current = true
     let cancelled = false
     let timer: number
     let autoRefreshAttempted = false
+    let lastCapacityAttempt = Date.now()
     const poll = async () => {
       let active = false
       if (!inFlight.current) {
@@ -61,6 +63,16 @@ export function StorageSection({ serverId, disks }: { serverId: string; disks: D
           const stored = await api.getDiskScan(serverId)
           if (cancelled) return
           if (stored) setState(stored)
+          // Read completed independent workers and schedule fresh capacity while
+          // this page is open, without coupling it to the daily ownership scan.
+          if (Date.now() - lastCapacityAttempt >= 30_000 && !document.hidden) {
+            lastCapacityAttempt = Date.now()
+            try {
+              const snapshot = await api.collectServer(serverId, false, true, false)
+              if (cancelled) return
+              setCapacity(snapshot.disks ?? null)
+            } catch { /* Preserve the last successful capacity on connection failure. */ }
+          }
           let next = stored
           const automaticRefreshDue = !autoRefreshAttempted
             && !wasAutoScanStartedToday(serverId)
@@ -74,7 +86,8 @@ export function StorageSection({ serverId, disks }: { serverId: string; disks: D
               const snapshot = await api.collectServer(serverId, false, true, false)
               if (cancelled) return
               setCapacity(snapshot.disks ?? null)
-              mounts = snapshot.disks?.map((disk) => disk.mountPoint) ?? mounts
+              lastCapacityAttempt = Date.now()
+              mounts = snapshot.disks?.filter((disk) => disk.capacityCollectedAt == null).map((disk) => disk.mountPoint) ?? mounts
             } catch { /* The ownership scan records connection failures separately. */ }
             next = await api.collectDiskUsage(serverId, mounts, true)
           }
@@ -106,7 +119,7 @@ export function StorageSection({ serverId, disks }: { serverId: string; disks: D
       try {
         const snapshot = await api.collectServer(serverId, false, true, false)
         if (mounted.current) setCapacity(snapshot.disks ?? null)
-        mounts = snapshot.disks?.map((disk) => disk.mountPoint) ?? mounts
+        mounts = snapshot.disks?.filter((disk) => disk.capacityCollectedAt == null).map((disk) => disk.mountPoint) ?? mounts
       } catch { /* The scan records its own connection failure and cooldown. */ }
       const next = await api.collectDiskUsage(serverId, mounts, true)
       if (mounted.current) { setState(next); setError(''); setRefreshRevision((value) => value + 1) }
@@ -116,13 +129,15 @@ export function StorageSection({ serverId, disks }: { serverId: string; disks: D
   const entries = state?.mounts ?? []
   const sourceDisks = capacity ?? disks
   const missing = entries.filter((mount) => mount.result && !sourceDisks.some((disk) => disk.mountPoint === mount.mountPoint))
-  const displayed = [...sourceDisks.map((disk) => entries.find((mount) => mount.mountPoint === disk.mountPoint)?.result ?? { ...disk, currentUserUsedBytes: null }), ...missing.map((mount) => mount.result!)]
+  const displayed = [...sourceDisks.map((disk) => disk.capacityCollectedAt != null ? { ...disk, currentUserUsedBytes: null } : entries.find((mount) => mount.mountPoint === disk.mountPoint)?.result ?? { ...disk, currentUserUsedBytes: null }), ...missing.map((mount) => mount.result!)]
   const timestamps = entries.flatMap((mount) => mount.collectedAt == null ? [] : [mount.collectedAt])
   const earliest = timestamps.length ? Math.min(...timestamps) : null
   const formatTime = (time: number) => new Date(time * 1000).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-  const failures = entries.filter((mount) => reasons[mount.status])
-  const reason = error || [...new Set([...failures.map((mount) => reasons[mount.status]), ...(missing.length ? ['部分挂载点暂未采样'] : [])])].join(' · ')
+  const networkDisks = sourceDisks.filter((disk) => disk.capacityCollectedAt != null)
+  const failures = entries.filter((mount) => reasons[mount.status] && !networkDisks.some((disk) => disk.mountPoint === mount.mountPoint))
+  const reason = error || [...new Set([...failures.map((mount) => reasons[mount.status]), ...(missing.length ? ['部分挂载点暂未采样'] : []), ...(networkDisks.some((disk) => disk.capacityStale) ? ['网络盘容量暂未更新，显示上次成功结果'] : [])])].join(' · ')
   const detail = entries.map((mount) => `${mount.mountPoint}：${mount.collectedAt == null ? '暂无成功统计' : formatTime(mount.collectedAt)}${reasons[mount.status] ? `，${reasons[mount.status]}` : ''}`).join('\n')
+  const capacityDetail = networkDisks.map((disk) => `${disk.mountPoint}：${formatTime(disk.capacityCollectedAt!)}${disk.capacityStale ? '（缓存）' : ''}`).join('；')
   return <section className="history-section">
     <header className="history-page__header storage-section__header">
       <div><HardDrive size={18} /><span><h2>存储空间</h2><p>服务器磁盘占用情况，区分当前用户、其他用户与空闲空间</p></span></div>
@@ -134,6 +149,7 @@ export function StorageSection({ serverId, disks }: { serverId: string; disks: D
         <button className="icon-button" type="button" aria-label="刷新存储空间统计" title="刷新存储空间统计" disabled={Boolean(busy)} onClick={() => void refresh()}><RefreshCw size={14} /></button>
       </div>
     </header>
+    {networkDisks.length > 0 && <p className="storage-scan-meta" role="status">网络盘容量：{capacityDetail}；未统计用户目录用量</p>}
     <StorageWaffleList disks={displayed} />
   </section>
 }
