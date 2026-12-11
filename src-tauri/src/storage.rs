@@ -2522,6 +2522,12 @@ impl Database {
         }
     }
 
+    pub(crate) fn ssh_route_revision(&self, id: &str) -> Result<i64, String> {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        connection.query_row("SELECT ssh_route_revision FROM servers WHERE id=?1", [id], |row| row.get(0))
+            .map_err(|error| error.to_string())
+    }
+
     fn credential_storage_state(&self, id: &str) -> Result<String, String> {
         let connection = self.connection.lock().map_err(|error| error.to_string())?;
         connection
@@ -6606,4 +6612,20 @@ mod tests {
         assert_eq!(project.last_error.as_deref(), Some("主服务器已移除"));
         assert_eq!(project.source_server_id, source_id);
     }
+
+    #[test]
+    fn collection_route_revision_detects_edits_and_deletion() {
+        let directory = tempfile::tempdir().unwrap();
+        let db = Database::open(&directory.path().join("revision.sqlite")).unwrap();
+        let server = db.save_server(draft("localhost", 1)).unwrap();
+        let revision = db.ssh_route_revision(&server.id).unwrap();
+        let mut edited = draft("localhost", 1);
+        edited.id = Some(server.id.clone());
+        edited.host = "127.0.0.1".into();
+        db.save_server(edited).unwrap();
+        assert_ne!(db.ssh_route_revision(&server.id).unwrap(), revision);
+        db.connection.lock().unwrap().execute("DELETE FROM servers WHERE id=?1", [&server.id]).unwrap();
+        assert!(db.ssh_route_revision(&server.id).is_err());
+    }
+
 }
