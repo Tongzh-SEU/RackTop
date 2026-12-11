@@ -108,3 +108,44 @@ it('uses calendar days instead of a rolling twenty-four-hour window', () => {
   expect(wasDiskScanAttemptedToday(Math.floor(yesterday.getTime() / 1000), now.getTime())).toBe(false)
   expect(wasDiskScanAttemptedToday(Math.floor(today.getTime() / 1000), now.getTime())).toBe(true)
 })
+
+
+it('refreshes healthy network capacity without reusing an old directory scan or scheduling du', async () => {
+  vi.useFakeTimers()
+  const network = { ...disk('/net/share', 200), capacityCollectedAt: 100, capacityStale: false }
+  const state = { ...scan(), running: false, lastAttemptAt: Math.floor(Date.now() / 1000), mounts: [{ mountPoint: '/net/share', status: 'success' as const, result: disk('/net/share', 90, 20), collectedAt: 50 }] }
+  vi.spyOn(api, 'getDiskScan').mockResolvedValue(state)
+  const collect = vi.spyOn(api, 'collectDiskUsage').mockResolvedValue(state)
+  vi.spyOn(api, 'collectServer').mockResolvedValue({ disks: [network] } as Awaited<ReturnType<typeof api.collectServer>>)
+  const container = await render([network])
+  expect(container.textContent).toContain('总计 200.0 GB')
+  expect(container.textContent).toContain('你的 —')
+  expect(container.textContent).toContain('网络盘容量：/net/share')
+  await act(async () => container.querySelector<HTMLButtonElement>('button')!.click())
+  expect(collect).toHaveBeenCalledWith('one', [], true)
+  await act(async () => root.render(<StorageSection serverId="one" disks={[{ ...network, totalBytes: 300 * gb, capacityCollectedAt: 130, capacityStale: true }]} />))
+  expect(container.textContent).toContain('总计 300.0 GB')
+  expect(container.textContent).toContain('网络盘容量暂未更新')
+  expect(container.textContent).toContain('（缓存）')
+  await act(async () => root.render(<StorageSection serverId="one" disks={[{ ...network, totalBytes: 400 * gb, capacityCollectedAt: 160 }]} />))
+  expect(container.textContent).toContain('总计 400.0 GB')
+  expect(container.textContent).not.toContain('网络盘容量暂未更新')
+})
+
+
+it('reads independent capacity again every thirty seconds without restarting the daily scan', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  vi.spyOn(api, 'getDiskScan').mockResolvedValue({ ...scan(), running: false, lastAttemptAt: Math.floor(Date.now() / 1000) })
+  const scanUsage = vi.spyOn(api, 'collectDiskUsage')
+  const collect = vi.spyOn(api, 'collectServer').mockResolvedValue({ disks: [{ ...disk('/net/healthy', 200), capacityCollectedAt: 123 }] } as Awaited<ReturnType<typeof api.collectServer>>)
+  const container = await render([])
+  await act(async () => vi.advanceTimersByTimeAsync(30_000))
+  expect(collect).toHaveBeenCalledWith('one', false, true, false)
+  expect(container.textContent).toContain('总计 200.0 GB')
+  collect.mockResolvedValue({ disks: [{ ...disk('/net/healthy', 300), capacityCollectedAt: 154 }] } as Awaited<ReturnType<typeof api.collectServer>>)
+  await act(async () => vi.advanceTimersByTimeAsync(30_000))
+  expect(container.textContent).toContain('总计 300.0 GB')
+  expect(collect).toHaveBeenCalledTimes(2)
+  expect(scanUsage).not.toHaveBeenCalled()
+})

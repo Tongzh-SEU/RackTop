@@ -157,6 +157,8 @@ export interface DiskMetric {
   totalBytes: number
   availableBytes: number
   currentUserUsedBytes?: number | null
+  capacityCollectedAt?: number | null
+  capacityStale?: boolean
 }
 
 export interface HistoryPoint {
