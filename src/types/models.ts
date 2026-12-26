@@ -245,6 +245,7 @@ export interface AppSettings {
   menuBarMode: 'compact' | 'expanded'
   reduceMotion: boolean
   showAddServerGuide: boolean
+  language?: 'zh-CN' | 'en'
 }
 
 export interface IdleReservationFilters {
@@ -500,4 +501,586 @@ export interface ManagedRunLaunchResult {
 export interface ManagedRunRemoteStatus {
   status: 'running' | 'exited' | 'unknown'
   exitCode?: number | null
+}
+
+// Feature 1: Agent / MCP API
+export interface AgentApiConfig {
+  enabled: boolean
+  bindHost: string
+  port: number
+  requireAuth: boolean
+  allowWriteTools: boolean
+  authToken: string
+}
+
+export interface AgentApiStatus {
+  running: boolean
+  url?: string | null
+  mcpHttpUrl?: string | null
+  bindHost: string
+  port: number
+  requireAuth: boolean
+  allowWriteTools: boolean
+  authToken?: string | null
+  toolCount: number
+  dataDir: string
+  mcpStdioCommand: string
+  lastError?: string | null
+}
+
+export interface AgentToolDefinition {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+  mutating: boolean
+  category: string
+}
+
+// Feature 2: Project GPU Allocation
+export type GpuAllocationMode = 'exclusive' | 'shared'
+export type GpuAllocationStatus = 'active' | 'paused' | 'released'
+
+export interface ProjectGpuAllocation {
+  id: string
+  projectId: string
+  serverId: string
+  gpuIndex: number
+  gpuUuid?: string | null
+  gpuName?: string | null
+  mode: GpuAllocationMode
+  status: GpuAllocationStatus
+  priority: number
+  assignedBy: string
+  note?: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ProjectGpuAllocationDraft {
+  id?: string
+  projectId: string
+  serverId: string
+  gpuIndex: number
+  gpuUuid?: string | null
+  gpuName?: string | null
+  mode: GpuAllocationMode
+  status?: GpuAllocationStatus
+  priority?: number
+  assignedBy?: string
+  note?: string | null
+  forceReassign?: boolean
+}
+
+export interface GpuAllocationConflict {
+  serverId: string
+  gpuIndex: number
+  existingAllocationId: string
+  existingProjectId: string
+  existingProjectName?: string | null
+  mode: string
+  reason: string
+}
+
+// Feature 3: Automated Experiment Script Scanning & Runner
+export type ExperimentScanSourceType = 'local_dir' | 'remote_ssh'
+export type ExperimentExecutionTarget = 'ssh' | 'local_sandbox'
+export type ExperimentJobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'paused' | 'cancelled' | 'needs_ai'
+
+export interface ExperimentScanSource {
+  id: string
+  name: string
+  projectId?: string | null
+  sourceType: ExperimentScanSourceType
+  serverId?: string | null
+  path: string
+  pattern: string
+  executionTarget: ExperimentExecutionTarget
+  defaultGpuCount: number
+  useProjectAllocations: boolean
+  aiOnFailure: boolean
+  enabled: boolean
+  lastScannedAt?: number | null
+  lastError?: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ExperimentScanSourceDraft {
+  id?: string
+  name: string
+  projectId?: string | null
+  sourceType: ExperimentScanSourceType
+  serverId?: string | null
+  path: string
+  pattern: string
+  executionTarget: ExperimentExecutionTarget
+  defaultGpuCount: number
+  useProjectAllocations: boolean
+  aiOnFailure: boolean
+  enabled: boolean
+}
+
+export interface ExperimentJob {
+  id: string
+  projectId?: string | null
+  sourceId?: string | null
+  sourceKey?: string | null
+  name: string
+  scriptPath?: string | null
+  workingDirectory: string
+  command: string
+  env: Record<string, string>
+  executionTarget: ExperimentExecutionTarget
+  serverId?: string | null
+  gpuIndices: number[]
+  gpuCount: number
+  useProjectAllocations: boolean
+  priority: number
+  dependsOn: string[]
+  status: ExperimentJobStatus
+  retryCount: number
+  maxRetries: number
+  aiOnFailure: boolean
+  aiProviderId?: string | null
+  aiDiagnosis?: string | null
+  aiTaskId?: string | null
+  runId?: string | null
+  pid?: number | null
+  logPath?: string | null
+  lastLogExcerpt?: string | null
+  exitCode?: number | null
+  errorMessage?: string | null
+  createdAt: number
+  updatedAt: number
+  startedAt?: number | null
+  finishedAt?: number | null
+}
+
+export interface ExperimentJobDraft {
+  id?: string
+  projectId?: string | null
+  sourceId?: string | null
+  sourceKey?: string | null
+  name: string
+  scriptPath?: string | null
+  workingDirectory: string
+  command: string
+  env?: Record<string, string>
+  executionTarget: ExperimentExecutionTarget
+  serverId?: string | null
+  gpuIndices?: number[]
+  gpuCount: number
+  useProjectAllocations: boolean
+  priority?: number
+  dependsOn?: string[]
+  status?: ExperimentJobStatus
+  maxRetries?: number
+  aiOnFailure?: boolean
+  aiProviderId?: string | null
+}
+
+export interface ExperimentRunnerConfig {
+  enabled: boolean
+  pollIntervalSeconds: number
+  scanIntervalSeconds: number
+  maxConcurrentRuns: number
+  autoEscalateToAi: boolean
+  defaultAiProviderId?: string | null
+}
+
+export interface ExperimentScanResult {
+  sourceId: string
+  discoveredCount: number
+  createdCount: number
+  skippedExistingCount: number
+  jobs: ExperimentJob[]
+  errors: string[]
+}
+
+export interface ExperimentTickReport {
+  scannedSources: number
+  newlyDiscovered: number
+  completedJobs: string[]
+  failedJobs: string[]
+  retriedJobs: string[]
+  aiEscalatedJobs: string[]
+  startedJobs: string[]
+  blockedJobs: string[]
+  errors: string[]
+}
+
+// Feature 4: AI Provider Management & Task Dispatch
+export type AiProviderProtocol = 'openai_compatible' | 'anthropic' | 'gemini'
+
+export interface AiProviderConfig {
+  id: string
+  name: string
+  protocol: AiProviderProtocol
+  baseUrl: string
+  model: string
+  apiKeyEnvVar?: string | null
+  hasApiKey: boolean
+  apiKeyPreview?: string | null
+  temperature: number
+  maxTokens: number
+  timeoutSeconds: number
+  systemPrompt?: string | null
+  isDefault: boolean
+  enabled: boolean
+  allowToolExecution: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface AiProviderDraft {
+  id?: string
+  name: string
+  protocol: AiProviderProtocol
+  baseUrl: string
+  model: string
+  apiKey?: string | null
+  clearApiKey?: boolean
+  apiKeyEnvVar?: string | null
+  temperature?: number
+  maxTokens?: number
+  timeoutSeconds?: number
+  systemPrompt?: string | null
+  isDefault?: boolean
+  enabled?: boolean
+  allowToolExecution?: boolean
+}
+
+export interface AiProviderTestResult {
+  ok: boolean
+  providerId: string
+  model: string
+  latencyMs: number
+  replyPreview?: string | null
+  error?: string | null
+}
+
+export interface AiToolCallRecord {
+  id: string
+  toolName: string
+  arguments: Record<string, unknown>
+  result: unknown
+  ok: boolean
+  executed: boolean
+  durationMs: number
+}
+
+export interface AiTaskRecord {
+  id: string
+  providerId: string
+  providerName: string
+  model: string
+  trigger: string
+  executionMode: 'execute' | 'plan_only' | string
+  prompt: string
+  contextSummary?: string | null
+  projectId?: string | null
+  experimentId?: string | null
+  status: 'running' | 'completed' | 'failed' | string
+  responseText?: string | null
+  toolCalls: AiToolCallRecord[]
+  error?: string | null
+  createdAt: number
+  finishedAt?: number | null
+}
+
+export interface AiDispatchRequest {
+  providerId?: string | null
+  prompt: string
+  trigger?: string
+  executionMode?: 'execute' | 'plan_only'
+  projectId?: string | null
+  experimentId?: string | null
+  maxToolRounds?: number
+}
+
+// Feature 5: Offline / SSH-Free Telemetry Relay
+export type RelayProviderKind = 'github_repo' | 'github_gist' | 'http_endpoint'
+
+export interface RelayServerMapping {
+  serverId: string
+  serverKey: string
+}
+
+export interface RelayChannelConfig {
+  id: string
+  name: string
+  provider: RelayProviderKind
+  enabled: boolean
+  autoFallbackOnSshError: boolean
+  pollIntervalSeconds: number
+  staleAfterSeconds: number
+  repoOwner?: string | null
+  repoName?: string | null
+  branch: string
+  pathPrefix: string
+  gistId?: string | null
+  endpointUrl?: string | null
+  tokenEnvVar?: string | null
+  hasToken: boolean
+  tokenPreview?: string | null
+  serverMappings: RelayServerMapping[]
+  lastSyncAt?: number | null
+  lastError?: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface RelayChannelDraft {
+  id?: string
+  name: string
+  provider: RelayProviderKind
+  enabled: boolean
+  autoFallbackOnSshError: boolean
+  pollIntervalSeconds: number
+  staleAfterSeconds: number
+  repoOwner?: string | null
+  repoName?: string | null
+  branch?: string
+  pathPrefix?: string
+  gistId?: string | null
+  endpointUrl?: string | null
+  token?: string | null
+  clearToken?: boolean
+  tokenEnvVar?: string | null
+  serverMappings: RelayServerMapping[]
+}
+
+export interface CompactRelayGpu {
+  i: number
+  u?: string
+  n: string
+  ut: number
+  mu: number
+  mt: number
+  t?: number
+  p?: number
+}
+
+export interface CompactRelayProcess {
+  g: number
+  pid: number
+  u: string
+  m: number
+  cmd: string
+}
+
+export interface CompactRelaySnapshot {
+  schemaVersion: number
+  serverKey: string
+  hostname: string
+  username?: string
+  osId?: string
+  osName?: string
+  timestamp: number
+  acceleratorVendor?: string
+  cpuPct?: number
+  memUsedMb?: number
+  memTotalMb?: number
+  load1?: number
+  gpus: CompactRelayGpu[]
+  procs: CompactRelayProcess[]
+}
+
+export interface RelaySyncItem {
+  serverId: string
+  serverKey: string
+  updated: boolean
+  stale: boolean
+  timestamp?: number | null
+  ageSeconds?: number | null
+  error?: string | null
+}
+
+export interface RelaySyncResult {
+  channelId: string
+  syncedCount: number
+  staleCount: number
+  failedCount: number
+  items: RelaySyncItem[]
+}
+
+export interface RelayAgentScriptBundle {
+  channelId: string
+  serverKey: string
+  provider: string
+  intervalSeconds: number
+  script: string
+  installCommand: string
+}
+
+// Feature 6: Multi-Account Codex & Antigravity Agent Hub + Cross-Dialogue
+export type AgentVendor = 'codex' | 'antigravity'
+export type AgentAuthMode = 'api_key' | 'oauth_profile' | 'local_cli'
+export type AgentUsageSource = 'local_session_dir' | 'usage_api' | 'metered_only'
+export type AgentRoutingMode = 'auto_quota' | 'manual'
+export type AgentDialogueMode = 'master_delegate' | 'peer_dialogue'
+
+export interface AgentModelQuota {
+  model: string
+  remainingFraction: number
+  usedPercent: number
+  resetAt?: number | null
+}
+
+export interface AgentAccountConfig {
+  id: string
+  name: string
+  vendor: AgentVendor
+  authMode: AgentAuthMode
+  protocol: AiProviderProtocol
+  baseUrl: string
+  model: string
+  usageSource: AgentUsageSource
+  sessionDir?: string | null
+  usageApiUrl?: string | null
+  apiKeyEnvVar?: string | null
+  hasApiKey: boolean
+  apiKeyPreview?: string | null
+  capabilityTags: string[]
+  priority: number
+  monthlyBudgetUsd: number
+  windowTokenLimit: number
+  enabled: boolean
+  sessionUsedPercent: number
+  weeklyUsedPercent: number
+  remainingPercent: number
+  sessionResetAt?: number | null
+  weeklyResetAt?: number | null
+  inputTokens: number
+  outputTokens: number
+  cachedTokens: number
+  estimatedCostUsd: number
+  modelQuotas: AgentModelQuota[]
+  healthStatus: 'healthy' | 'low_quota' | 'exhausted' | 'error' | 'unknown' | string
+  lastSyncedAt?: number | null
+  lastError?: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface AgentAccountDraft {
+  id?: string
+  name: string
+  vendor: AgentVendor
+  authMode: AgentAuthMode
+  protocol: AiProviderProtocol
+  baseUrl: string
+  model: string
+  usageSource: AgentUsageSource
+  sessionDir?: string | null
+  usageApiUrl?: string | null
+  apiKey?: string | null
+  clearApiKey?: boolean
+  apiKeyEnvVar?: string | null
+  capabilityTags: string[]
+  priority: number
+  monthlyBudgetUsd: number
+  windowTokenLimit: number
+  enabled: boolean
+}
+
+export interface AgentVendorUsageSummary {
+  vendor: AgentVendor | string
+  accountCount: number
+  enabledCount: number
+  healthyCount: number
+  avgRemainingPercent: number
+  maxRemainingPercent: number
+  totalInputTokens: number
+  totalOutputTokens: number
+  totalCachedTokens: number
+  totalCostUsd: number
+  recommendedAccountId?: string | null
+  recommendedAccountName?: string | null
+}
+
+export interface AgentUsageSummary {
+  generatedAt: number
+  vendors: AgentVendorUsageSummary[]
+  accounts: AgentAccountConfig[]
+  totalTokens: number
+  totalCostUsd: number
+  bestCodexAccountId?: string | null
+  bestAntigravityAccountId?: string | null
+  bestOverallAccountId?: string | null
+}
+
+export interface AgentRouteRequest {
+  preferredVendor?: AgentVendor | null
+  preferredAccountId?: string | null
+  routingMode: AgentRoutingMode
+  taskRole?: string | null
+  minRemainingPercent?: number | null
+}
+
+export interface AgentRouteDecision {
+  account: AgentAccountConfig
+  routingMode: AgentRoutingMode | string
+  score: number
+  reason: string
+}
+
+export interface AgentSubtaskSpec {
+  title: string
+  targetVendor: 'auto' | AgentVendor
+  accountId?: string | null
+  instruction: string
+}
+
+export interface AgentDialogueTurn {
+  id: string
+  round: number
+  speakerRole: 'master' | 'subagent' | 'codex' | 'antigravity' | 'synthesis' | string
+  vendor: string
+  accountId: string
+  accountName: string
+  model: string
+  routingReason: string
+  taskTitle: string
+  prompt: string
+  response: string
+  inputTokens: number
+  outputTokens: number
+  estimatedCostUsd: number
+  latencyMs: number
+  ok: boolean
+  error?: string | null
+  createdAt: number
+}
+
+export interface AgentDialogueSession {
+  id: string
+  title: string
+  mode: AgentDialogueMode | string
+  routingMode: AgentRoutingMode | string
+  masterAccountId?: string | null
+  codexAccountId?: string | null
+  antigravityAccountId?: string | null
+  projectId?: string | null
+  goal: string
+  status: 'running' | 'completed' | 'failed' | string
+  turns: AgentDialogueTurn[]
+  finalSummary?: string | null
+  totalTokens: number
+  totalCostUsd: number
+  createdAt: number
+  finishedAt?: number | null
+}
+
+export interface AgentDialogueRequest {
+  title?: string | null
+  mode: AgentDialogueMode
+  routingMode: AgentRoutingMode
+  masterAccountId?: string | null
+  codexAccountId?: string | null
+  antigravityAccountId?: string | null
+  projectId?: string | null
+  goal: string
+  rounds?: number
+  subtasks?: AgentSubtaskSpec[]
 }

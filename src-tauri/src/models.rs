@@ -569,6 +569,8 @@ pub struct AppSettings {
     pub reduce_motion: bool,
     #[serde(default = "default_true")]
     pub show_add_server_guide: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -610,8 +612,1053 @@ impl Default for AppSettings {
             menu_bar_mode: default_menu_bar_mode(),
             reduce_motion: false,
             show_add_server_guide: true,
+            language: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentApiConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_agent_bind_host")]
+    pub bind_host: String,
+    #[serde(default = "default_agent_api_port")]
+    pub port: u16,
+    #[serde(default = "default_true")]
+    pub require_auth: bool,
+    #[serde(default = "default_true")]
+    pub allow_write_tools: bool,
+    #[serde(default)]
+    pub auth_token: String,
+}
+
+fn default_agent_bind_host() -> String {
+    "127.0.0.1".into()
+}
+
+fn default_agent_api_port() -> u16 {
+    17820
+}
+
+impl Default for AgentApiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            bind_host: default_agent_bind_host(),
+            port: default_agent_api_port(),
+            require_auth: true,
+            allow_write_tools: true,
+            auth_token: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentApiStatus {
+    pub running: bool,
+    pub url: Option<String>,
+    pub mcp_http_url: Option<String>,
+    pub bind_host: String,
+    pub port: u16,
+    pub require_auth: bool,
+    pub allow_write_tools: bool,
+    pub auth_token: Option<String>,
+    pub tool_count: usize,
+    pub data_dir: String,
+    pub mcp_stdio_command: String,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGpuAllocation {
+    pub id: String,
+    pub project_id: String,
+    pub server_id: String,
+    pub gpu_index: u32,
+    #[serde(default)]
+    pub gpu_uuid: Option<String>,
+    #[serde(default)]
+    pub gpu_name: Option<String>,
+    #[serde(default = "default_allocation_mode")]
+    pub mode: String,
+    #[serde(default = "default_allocation_status")]
+    pub status: String,
+    #[serde(default = "default_priority")]
+    pub priority: i32,
+    #[serde(default = "default_assigned_by")]
+    pub assigned_by: String,
+    #[serde(default)]
+    pub note: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_allocation_mode() -> String {
+    "exclusive".into()
+}
+
+fn default_allocation_status() -> String {
+    "active".into()
+}
+
+fn default_priority() -> i32 {
+    100
+}
+
+fn default_assigned_by() -> String {
+    "user".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGpuAllocationDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub project_id: String,
+    pub server_id: String,
+    pub gpu_index: u32,
+    #[serde(default)]
+    pub gpu_uuid: Option<String>,
+    #[serde(default)]
+    pub gpu_name: Option<String>,
+    #[serde(default = "default_allocation_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub priority: Option<i32>,
+    #[serde(default)]
+    pub assigned_by: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub force_reassign: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuAllocationConflict {
+    pub server_id: String,
+    pub gpu_index: u32,
+    pub existing_allocation_id: String,
+    pub existing_project_id: String,
+    #[serde(default)]
+    pub existing_project_name: Option<String>,
+    pub mode: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentScanSource {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default = "default_scan_source_type")]
+    pub source_type: String,
+    #[serde(default)]
+    pub server_id: Option<String>,
+    pub path: String,
+    #[serde(default = "default_experiment_pattern")]
+    pub pattern: String,
+    #[serde(default = "default_execution_target")]
+    pub execution_target: String,
+    #[serde(default = "default_gpu_count")]
+    pub default_gpu_count: u32,
+    #[serde(default = "default_true")]
+    pub use_project_allocations: bool,
+    #[serde(default = "default_true")]
+    pub ai_on_failure: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub last_scanned_at: Option<i64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_scan_source_type() -> String {
+    "remote_ssh".into()
+}
+
+fn default_experiment_pattern() -> String {
+    "racktop-experiments.json,exp_*.sh,run_*.sh,experiment_*.sh".into()
+}
+
+fn default_execution_target() -> String {
+    "ssh".into()
+}
+
+fn default_gpu_count() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentScanSourceDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default = "default_scan_source_type")]
+    pub source_type: String,
+    #[serde(default)]
+    pub server_id: Option<String>,
+    pub path: String,
+    #[serde(default = "default_experiment_pattern")]
+    pub pattern: String,
+    #[serde(default = "default_execution_target")]
+    pub execution_target: String,
+    #[serde(default = "default_gpu_count")]
+    pub default_gpu_count: u32,
+    #[serde(default = "default_true")]
+    pub use_project_allocations: bool,
+    #[serde(default = "default_true")]
+    pub ai_on_failure: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentJob {
+    pub id: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_key: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub script_path: Option<String>,
+    pub working_directory: String,
+    pub command: String,
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+    #[serde(default = "default_execution_target")]
+    pub execution_target: String,
+    #[serde(default)]
+    pub server_id: Option<String>,
+    #[serde(default)]
+    pub gpu_indices: Vec<u32>,
+    #[serde(default = "default_gpu_count")]
+    pub gpu_count: u32,
+    #[serde(default = "default_true")]
+    pub use_project_allocations: bool,
+    #[serde(default = "default_priority")]
+    pub priority: i32,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default = "default_experiment_status")]
+    pub status: String,
+    #[serde(default)]
+    pub retry_count: u32,
+    #[serde(default)]
+    pub max_retries: u32,
+    #[serde(default = "default_true")]
+    pub ai_on_failure: bool,
+    #[serde(default)]
+    pub ai_provider_id: Option<String>,
+    #[serde(default)]
+    pub ai_diagnosis: Option<String>,
+    #[serde(default)]
+    pub ai_task_id: Option<String>,
+    #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub log_path: Option<String>,
+    #[serde(default)]
+    pub last_log_excerpt: Option<String>,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub error_message: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    #[serde(default)]
+    pub started_at: Option<i64>,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+}
+
+fn default_experiment_status() -> String {
+    "queued".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentJobDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_key: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub script_path: Option<String>,
+    pub working_directory: String,
+    pub command: String,
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+    #[serde(default = "default_execution_target")]
+    pub execution_target: String,
+    #[serde(default)]
+    pub server_id: Option<String>,
+    #[serde(default)]
+    pub gpu_indices: Vec<u32>,
+    #[serde(default = "default_gpu_count")]
+    pub gpu_count: u32,
+    #[serde(default = "default_true")]
+    pub use_project_allocations: bool,
+    #[serde(default = "default_priority")]
+    pub priority: i32,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub max_retries: u32,
+    #[serde(default = "default_true")]
+    pub ai_on_failure: bool,
+    #[serde(default)]
+    pub ai_provider_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentRunnerConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_runner_poll_seconds")]
+    pub poll_interval_seconds: u64,
+    #[serde(default = "default_runner_scan_seconds")]
+    pub scan_interval_seconds: u64,
+    #[serde(default = "default_max_concurrent_runs")]
+    pub max_concurrent_runs: u32,
+    #[serde(default = "default_true")]
+    pub auto_escalate_to_ai: bool,
+    #[serde(default)]
+    pub default_ai_provider_id: Option<String>,
+}
+
+fn default_runner_poll_seconds() -> u64 {
+    8
+}
+
+fn default_runner_scan_seconds() -> u64 {
+    15
+}
+
+fn default_max_concurrent_runs() -> u32 {
+    2
+}
+
+impl Default for ExperimentRunnerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            poll_interval_seconds: default_runner_poll_seconds(),
+            scan_interval_seconds: default_runner_scan_seconds(),
+            max_concurrent_runs: default_max_concurrent_runs(),
+            auto_escalate_to_ai: true,
+            default_ai_provider_id: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentScanResult {
+    pub source_id: String,
+    pub discovered_count: usize,
+    pub created_count: usize,
+    pub skipped_existing_count: usize,
+    pub jobs: Vec<ExperimentJob>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentTickReport {
+    pub scanned_sources: usize,
+    pub newly_discovered: usize,
+    pub completed_jobs: Vec<String>,
+    pub failed_jobs: Vec<String>,
+    pub retried_jobs: Vec<String>,
+    pub ai_escalated_jobs: Vec<String>,
+    pub started_jobs: Vec<String>,
+    pub blocked_jobs: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderConfig {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_ai_protocol")]
+    pub protocol: String,
+    pub base_url: String,
+    pub model: String,
+    #[serde(default)]
+    pub api_key_env_var: Option<String>,
+    #[serde(default)]
+    pub has_api_key: bool,
+    #[serde(default)]
+    pub api_key_preview: Option<String>,
+    #[serde(default = "default_ai_temperature")]
+    pub temperature: f32,
+    #[serde(default = "default_ai_max_tokens")]
+    pub max_tokens: u32,
+    #[serde(default = "default_ai_timeout")]
+    pub timeout_seconds: u64,
+    #[serde(default)]
+    pub system_prompt: Option<String>,
+    #[serde(default)]
+    pub is_default: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub allow_tool_execution: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_ai_protocol() -> String {
+    "openai_compatible".into()
+}
+
+fn default_ai_temperature() -> f32 {
+    0.2
+}
+
+fn default_ai_max_tokens() -> u32 {
+    2048
+}
+
+fn default_ai_timeout() -> u64 {
+    60
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default = "default_ai_protocol")]
+    pub protocol: String,
+    pub base_url: String,
+    pub model: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub clear_api_key: bool,
+    #[serde(default)]
+    pub api_key_env_var: Option<String>,
+    #[serde(default = "default_ai_temperature")]
+    pub temperature: f32,
+    #[serde(default = "default_ai_max_tokens")]
+    pub max_tokens: u32,
+    #[serde(default = "default_ai_timeout")]
+    pub timeout_seconds: u64,
+    #[serde(default)]
+    pub system_prompt: Option<String>,
+    #[serde(default)]
+    pub is_default: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub allow_tool_execution: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderTestResult {
+    pub ok: bool,
+    pub provider_id: String,
+    pub model: String,
+    pub latency_ms: u64,
+    #[serde(default)]
+    pub reply_preview: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiToolCallRecord {
+    pub id: String,
+    pub tool_name: String,
+    pub arguments: serde_json::Value,
+    pub result: serde_json::Value,
+    pub ok: bool,
+    pub executed: bool,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiTaskRecord {
+    pub id: String,
+    pub provider_id: String,
+    pub provider_name: String,
+    pub model: String,
+    #[serde(default = "default_ai_trigger")]
+    pub trigger: String,
+    #[serde(default = "default_ai_execution_mode")]
+    pub execution_mode: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub context_summary: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub experiment_id: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub response_text: Option<String>,
+    #[serde(default)]
+    pub tool_calls: Vec<AiToolCallRecord>,
+    #[serde(default)]
+    pub error: Option<String>,
+    pub created_at: i64,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+}
+
+fn default_ai_trigger() -> String {
+    "user".into()
+}
+
+fn default_ai_execution_mode() -> String {
+    "execute".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiDispatchRequest {
+    #[serde(default)]
+    pub provider_id: Option<String>,
+    pub prompt: String,
+    #[serde(default)]
+    pub trigger: Option<String>,
+    #[serde(default)]
+    pub execution_mode: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub experiment_id: Option<String>,
+    #[serde(default)]
+    pub max_tool_rounds: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayServerMapping {
+    pub server_id: String,
+    pub server_key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayChannelConfig {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_relay_provider")]
+    pub provider: String, // "github_repo" | "github_gist" | "http_endpoint"
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_fallback_on_ssh_error: bool,
+    #[serde(default = "default_relay_poll_seconds")]
+    pub poll_interval_seconds: u64,
+    #[serde(default = "default_relay_stale_seconds")]
+    pub stale_after_seconds: u64,
+    #[serde(default)]
+    pub repo_owner: Option<String>,
+    #[serde(default)]
+    pub repo_name: Option<String>,
+    #[serde(default = "default_relay_branch")]
+    pub branch: String,
+    #[serde(default = "default_relay_path_prefix")]
+    pub path_prefix: String,
+    #[serde(default)]
+    pub gist_id: Option<String>,
+    #[serde(default)]
+    pub endpoint_url: Option<String>,
+    #[serde(default)]
+    pub token_env_var: Option<String>,
+    #[serde(default)]
+    pub has_token: bool,
+    #[serde(default)]
+    pub token_preview: Option<String>,
+    #[serde(default)]
+    pub server_mappings: Vec<RelayServerMapping>,
+    #[serde(default)]
+    pub last_sync_at: Option<i64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_relay_provider() -> String {
+    "github_repo".into()
+}
+
+fn default_relay_poll_seconds() -> u64 {
+    60
+}
+
+fn default_relay_stale_seconds() -> u64 {
+    240
+}
+
+fn default_relay_branch() -> String {
+    "racktop-telemetry".into()
+}
+
+fn default_relay_path_prefix() -> String {
+    "snapshots".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayChannelDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default = "default_relay_provider")]
+    pub provider: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_fallback_on_ssh_error: bool,
+    #[serde(default = "default_relay_poll_seconds")]
+    pub poll_interval_seconds: u64,
+    #[serde(default = "default_relay_stale_seconds")]
+    pub stale_after_seconds: u64,
+    #[serde(default)]
+    pub repo_owner: Option<String>,
+    #[serde(default)]
+    pub repo_name: Option<String>,
+    #[serde(default = "default_relay_branch")]
+    pub branch: String,
+    #[serde(default = "default_relay_path_prefix")]
+    pub path_prefix: String,
+    #[serde(default)]
+    pub gist_id: Option<String>,
+    #[serde(default)]
+    pub endpoint_url: Option<String>,
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub clear_token: bool,
+    #[serde(default)]
+    pub token_env_var: Option<String>,
+    #[serde(default)]
+    pub server_mappings: Vec<RelayServerMapping>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactRelayGpu {
+    pub i: u32,
+    #[serde(default)]
+    pub u: String,
+    pub n: String,
+    pub ut: f64,
+    pub mu: f64,
+    pub mt: f64,
+    #[serde(default)]
+    pub t: f64,
+    #[serde(default)]
+    pub p: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactRelayProcess {
+    pub g: u32,
+    pub pid: u32,
+    pub u: String,
+    pub m: f64,
+    pub cmd: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactRelaySnapshot {
+    #[serde(default = "default_relay_schema_version")]
+    pub schema_version: u32,
+    pub server_key: String,
+    pub hostname: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub os_id: String,
+    #[serde(default)]
+    pub os_name: String,
+    pub timestamp: i64,
+    #[serde(default = "default_accelerator_vendor")]
+    pub accelerator_vendor: String,
+    #[serde(default)]
+    pub cpu_pct: f64,
+    #[serde(default)]
+    pub mem_used_mb: f64,
+    #[serde(default)]
+    pub mem_total_mb: f64,
+    #[serde(default)]
+    pub load1: f64,
+    #[serde(default)]
+    pub gpus: Vec<CompactRelayGpu>,
+    #[serde(default)]
+    pub procs: Vec<CompactRelayProcess>,
+}
+
+fn default_relay_schema_version() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelaySyncItem {
+    pub server_id: String,
+    pub server_key: String,
+    pub updated: bool,
+    pub stale: bool,
+    pub timestamp: Option<i64>,
+    pub age_seconds: Option<i64>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelaySyncResult {
+    pub channel_id: String,
+    pub synced_count: usize,
+    pub stale_count: usize,
+    pub failed_count: usize,
+    pub items: Vec<RelaySyncItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayAgentScriptBundle {
+    pub channel_id: String,
+    pub server_key: String,
+    pub provider: String,
+    pub interval_seconds: u64,
+    pub script: String,
+    pub install_command: String,
+}
+
+// -----------------------------------------------------------------------------
+// Feature 6: AI Agent Multi-Account Quota Aggregation & Cross-Agent Dialogue
+// -----------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentModelQuota {
+    pub model: String,
+    pub remaining_fraction: f64,
+    pub used_percent: f64,
+    #[serde(default)]
+    pub reset_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAccountConfig {
+    pub id: String,
+    pub name: String,
+    pub vendor: String, // "codex" | "antigravity"
+    #[serde(default = "default_agent_auth_mode")]
+    pub auth_mode: String, // "api_key" | "oauth_profile" | "local_cli"
+    #[serde(default = "default_ai_protocol")]
+    pub protocol: String, // "openai_compatible" | "anthropic" | "gemini"
+    pub base_url: String,
+    pub model: String,
+    #[serde(default = "default_agent_usage_source")]
+    pub usage_source: String, // "local_session_dir" | "usage_api" | "metered_only"
+    #[serde(default)]
+    pub session_dir: Option<String>,
+    #[serde(default)]
+    pub usage_api_url: Option<String>,
+    #[serde(default)]
+    pub api_key_env_var: Option<String>,
+    #[serde(default)]
+    pub has_api_key: bool,
+    #[serde(default)]
+    pub api_key_preview: Option<String>,
+    #[serde(default)]
+    pub capability_tags: Vec<String>,
+    #[serde(default = "default_priority")]
+    pub priority: i32,
+    #[serde(default)]
+    pub monthly_budget_usd: f64,
+    #[serde(default)]
+    pub window_token_limit: u64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub session_used_percent: f64,
+    #[serde(default)]
+    pub weekly_used_percent: f64,
+    #[serde(default = "default_remaining_percent")]
+    pub remaining_percent: f64,
+    #[serde(default)]
+    pub session_reset_at: Option<i64>,
+    #[serde(default)]
+    pub weekly_reset_at: Option<i64>,
+    #[serde(default)]
+    pub input_tokens: u64,
+    #[serde(default)]
+    pub output_tokens: u64,
+    #[serde(default)]
+    pub cached_tokens: u64,
+    #[serde(default)]
+    pub estimated_cost_usd: f64,
+    #[serde(default)]
+    pub model_quotas: Vec<AgentModelQuota>,
+    #[serde(default = "default_agent_health")]
+    pub health_status: String, // "healthy" | "low_quota" | "exhausted" | "error" | "unknown"
+    #[serde(default)]
+    pub last_synced_at: Option<i64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_agent_auth_mode() -> String {
+    "api_key".into()
+}
+
+fn default_agent_usage_source() -> String {
+    "metered_only".into()
+}
+
+fn default_remaining_percent() -> f64 {
+    100.0
+}
+
+fn default_agent_health() -> String {
+    "healthy".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAccountDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    pub vendor: String,
+    #[serde(default = "default_agent_auth_mode")]
+    pub auth_mode: String,
+    #[serde(default = "default_ai_protocol")]
+    pub protocol: String,
+    pub base_url: String,
+    pub model: String,
+    #[serde(default = "default_agent_usage_source")]
+    pub usage_source: String,
+    #[serde(default)]
+    pub session_dir: Option<String>,
+    #[serde(default)]
+    pub usage_api_url: Option<String>,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub clear_api_key: bool,
+    #[serde(default)]
+    pub api_key_env_var: Option<String>,
+    #[serde(default)]
+    pub capability_tags: Vec<String>,
+    #[serde(default = "default_priority")]
+    pub priority: i32,
+    #[serde(default)]
+    pub monthly_budget_usd: f64,
+    #[serde(default)]
+    pub window_token_limit: u64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentVendorUsageSummary {
+    pub vendor: String,
+    pub account_count: usize,
+    pub enabled_count: usize,
+    pub healthy_count: usize,
+    pub avg_remaining_percent: f64,
+    pub max_remaining_percent: f64,
+    pub total_input_tokens: u64,
+    pub total_output_tokens: u64,
+    pub total_cached_tokens: u64,
+    pub total_cost_usd: f64,
+    #[serde(default)]
+    pub recommended_account_id: Option<String>,
+    #[serde(default)]
+    pub recommended_account_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUsageSummary {
+    pub generated_at: i64,
+    pub vendors: Vec<AgentVendorUsageSummary>,
+    pub accounts: Vec<AgentAccountConfig>,
+    pub total_tokens: u64,
+    pub total_cost_usd: f64,
+    #[serde(default)]
+    pub best_codex_account_id: Option<String>,
+    #[serde(default)]
+    pub best_antigravity_account_id: Option<String>,
+    #[serde(default)]
+    pub best_overall_account_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRouteRequest {
+    #[serde(default)]
+    pub preferred_vendor: Option<String>,
+    #[serde(default)]
+    pub preferred_account_id: Option<String>,
+    #[serde(default = "default_routing_mode")]
+    pub routing_mode: String, // "auto_quota" | "manual"
+    #[serde(default)]
+    pub task_role: Option<String>,
+    #[serde(default)]
+    pub min_remaining_percent: Option<f64>,
+}
+
+fn default_routing_mode() -> String {
+    "auto_quota".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRouteDecision {
+    pub account: AgentAccountConfig,
+    pub routing_mode: String,
+    pub score: f64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSubtaskSpec {
+    pub title: String,
+    #[serde(default = "default_auto_vendor")]
+    pub target_vendor: String, // "auto" | "codex" | "antigravity"
+    #[serde(default)]
+    pub account_id: Option<String>,
+    pub instruction: String,
+}
+
+fn default_auto_vendor() -> String {
+    "auto".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDialogueTurn {
+    pub id: String,
+    pub round: u32,
+    pub speaker_role: String, // "master" | "subagent" | "codex" | "antigravity" | "synthesis"
+    pub vendor: String,
+    pub account_id: String,
+    pub account_name: String,
+    pub model: String,
+    pub routing_reason: String,
+    pub task_title: String,
+    pub prompt: String,
+    pub response: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub estimated_cost_usd: f64,
+    pub latency_ms: u64,
+    pub ok: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDialogueSession {
+    pub id: String,
+    pub title: String,
+    pub mode: String,         // "master_delegate" | "peer_dialogue"
+    pub routing_mode: String, // "auto_quota" | "manual"
+    #[serde(default)]
+    pub master_account_id: Option<String>,
+    #[serde(default)]
+    pub codex_account_id: Option<String>,
+    #[serde(default)]
+    pub antigravity_account_id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    pub goal: String,
+    pub status: String, // "running" | "completed" | "failed"
+    #[serde(default)]
+    pub turns: Vec<AgentDialogueTurn>,
+    #[serde(default)]
+    pub final_summary: Option<String>,
+    pub total_tokens: u64,
+    pub total_cost_usd: f64,
+    pub created_at: i64,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDialogueRequest {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default = "default_dialogue_mode")]
+    pub mode: String, // "master_delegate" | "peer_dialogue"
+    #[serde(default = "default_routing_mode")]
+    pub routing_mode: String, // "auto_quota" | "manual"
+    #[serde(default)]
+    pub master_account_id: Option<String>,
+    #[serde(default)]
+    pub codex_account_id: Option<String>,
+    #[serde(default)]
+    pub antigravity_account_id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    pub goal: String,
+    #[serde(default = "default_dialogue_rounds")]
+    pub rounds: u32,
+    #[serde(default)]
+    pub subtasks: Vec<AgentSubtaskSpec>,
+}
+
+fn default_dialogue_mode() -> String {
+    "master_delegate".into()
+}
+
+fn default_dialogue_rounds() -> u32 {
+    2
 }
 
 #[cfg(test)]

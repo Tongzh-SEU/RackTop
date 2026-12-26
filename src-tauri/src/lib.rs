@@ -1,17 +1,25 @@
+pub mod agent_api;
+pub mod agent_hub;
+pub mod agent_tools;
+pub mod ai_manager;
 mod app_update;
 mod config_transfer;
 #[cfg(target_os = "linux")]
 mod linux_app_update;
 pub mod collector;
+pub mod experiments;
 mod host_key;
+pub mod mcp;
 pub mod models;
 mod process_lifetime;
 mod project_sync;
+pub mod relay;
 mod remote_history;
 mod ssh_config;
 pub mod ssh_routes;
 mod ssh_keys;
 pub mod storage;
+pub mod storage_orchestration;
 pub mod disk_scan;
 mod terminal;
 mod tray_theme;
@@ -19,11 +27,18 @@ mod tray_theme;
 #[cfg(target_os = "windows")]
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use models::{
-    AppSettings, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation,
+    AgentAccountConfig, AgentAccountDraft, AgentApiConfig, AgentApiStatus, AgentDialogueRequest,
+    AgentDialogueSession, AgentRouteDecision, AgentRouteRequest, AgentUsageSummary,
+    AiDispatchRequest, AiProviderConfig, AiProviderDraft, AiProviderTestResult, AiTaskRecord,
+    AppSettings, CompactRelaySnapshot, ExperimentJob, ExperimentJobDraft, ExperimentRunnerConfig,
+    ExperimentScanResult, ExperimentScanSource, ExperimentScanSourceDraft, ExperimentTickReport,
+    GpuAllocationConflict, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation,
     InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult,
-    ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck, ProjectSyncProgress,
-    ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult,
-    Server, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution,
+    ManagedRunRemoteStatus, Project, ProjectDraft, ProjectGpuAllocation, ProjectGpuAllocationDraft,
+    ProjectPathCheck, ProjectSyncProgress, ProjectSyncResult, RelayAgentScriptBundle,
+    RelayChannelConfig, RelayChannelDraft, RelaySyncResult, RemoteCleanupResult,
+    RemoteCleanupSweepResult, RemoteHistorySyncResult, Server, ServerDraft,
+    ServerNotificationSettings, Snapshot, UsageDistribution,
 };
 use std::collections::HashMap;
 #[cfg(target_os = "macos")]
@@ -33,7 +48,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{
-    Mutex,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -246,32 +261,32 @@ mod interaction_log_tests {
 
 #[tauri::command]
 fn get_interaction_log_summary(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     logs: State<'_, InteractionLogStore>,
 ) -> Result<InteractionLogSummary, String> {
     logs.summary(database.storage_size_bytes())
 }
 
 #[tauri::command]
-fn list_servers(database: State<'_, Database>) -> Result<Vec<Server>, String> {
+fn list_servers(database: State<'_, Arc<Database>>) -> Result<Vec<Server>, String> {
     database.list_servers()
 }
 
 #[tauri::command]
-fn save_server(database: State<'_, Database>, draft: ServerDraft) -> Result<Server, String> {
+fn save_server(database: State<'_, Arc<Database>>, draft: ServerDraft) -> Result<Server, String> {
     database.save_server(draft)
 }
 
 #[tauri::command]
 fn list_server_notification_settings(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
 ) -> Result<Vec<ServerNotificationSettings>, String> {
     database.list_server_notification_settings()
 }
 
 #[tauri::command]
 fn save_server_notification_settings(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     settings: ServerNotificationSettings,
 ) -> Result<ServerNotificationSettings, String> {
     database.save_server_notification_settings(settings)
@@ -279,7 +294,7 @@ fn save_server_notification_settings(
 
 #[tauri::command]
 async fn delete_server(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     client_identity: State<'_, remote_history::ClientIdentity>,
     server_id: String,
     revoke_ssh_access: bool,
@@ -348,14 +363,14 @@ async fn delete_server(
 }
 
 #[tauri::command]
-fn reorder_servers(database: State<'_, Database>, server_ids: Vec<String>) -> Result<(), String> {
+fn reorder_servers(database: State<'_, Arc<Database>>, server_ids: Vec<String>) -> Result<(), String> {
     database.reorder_servers(&server_ids)
 }
 
 #[tauri::command]
 fn start_terminal(
     app: tauri::AppHandle,
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     terminals: State<'_, TerminalManager>,
     server_id: String,
     columns: u16,
@@ -532,7 +547,7 @@ async fn verify_ssh_setup(draft: ServerDraft) -> Result<(), String> {
 
 #[tauri::command]
 async fn collect_server(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     logs: State<'_, InteractionLogStore>,
     client_identity: State<'_, remote_history::ClientIdentity>,
     server_id: String,
@@ -607,6 +622,25 @@ async fn collect_server(
             }
         }
         Err(error) => {
+            if let Some(relay_snapshot) =
+                relay::try_fetch_fallback_snapshot(database.as_ref(), &server_id).await
+            {
+                let mut stored_bytes = 0u64;
+                let _ = database.update_status(
+                    &server_id,
+                    &relay_snapshot.status,
+                    relay_snapshot.nvidia_message.as_deref(),
+                    Some(relay_snapshot.timestamp),
+                );
+                if record_history {
+                    stored_bytes = serde_json::to_vec(&relay_snapshot)
+                        .map(|bytes| bytes.len() as u64)
+                        .unwrap_or_default();
+                    let _ = database.save_snapshot(&relay_snapshot);
+                }
+                logs.finish(log_id, stored_bytes, stored_bytes, None);
+                return Ok(relay_snapshot);
+            }
             logs.finish(log_id, 0, 0, Some(error.clone()));
             Err(error)
         }
@@ -614,12 +648,12 @@ async fn collect_server(
 }
 
 #[tauri::command]
-fn list_latest_snapshots(database: State<'_, Database>) -> Result<Vec<Snapshot>, String> {
+fn list_latest_snapshots(database: State<'_, Arc<Database>>) -> Result<Vec<Snapshot>, String> {
     database.list_latest_snapshots()
 }
 
 #[tauri::command]
-async fn collect_disk_usage(app: AppHandle, database: State<'_, Database>, manager: State<'_, disk_scan::DiskScanManager>, server_id: String, mounts: Vec<String>, force: Option<bool>) -> Result<disk_scan::DiskScanState, String> {
+async fn collect_disk_usage(app: AppHandle, database: State<'_, Arc<Database>>, manager: State<'_, disk_scan::DiskScanManager>, server_id: String, mounts: Vec<String>, force: Option<bool>) -> Result<disk_scan::DiskScanState, String> {
     if mounts.len() > 16 || mounts.iter().any(|mount| !mount.starts_with('/') || mount.contains(['\n', '\r', '\0'])) {
         return Err("磁盘挂载路径无效".into());
     }
@@ -639,7 +673,7 @@ async fn collect_disk_usage(app: AppHandle, database: State<'_, Database>, manag
     tauri::async_runtime::spawn(async move {
         use disk_scan::MountScanStatus;
         let Ok(_slot) = reservation.acquire().await else { return; };
-        let database = app.state::<Database>();
+        let database = app.state::<Arc<Database>>();
         state.queued = false;
         state.running = true;
         if database.save_disk_scan(&state).is_err() { return; }
@@ -662,14 +696,14 @@ async fn collect_disk_usage(app: AppHandle, database: State<'_, Database>, manag
 
 #[tauri::command]
 fn get_disk_scan(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     server_id: String,
 ) -> Result<Option<disk_scan::DiskScanState>, String> {
     database.get_disk_scan(&server_id)
 }
 
 #[tauri::command]
-fn storage_maintenance_active(database: State<'_, Database>) -> bool {
+fn storage_maintenance_active(database: State<'_, Arc<Database>>) -> bool {
     database.is_maintenance()
 }
 
@@ -681,7 +715,7 @@ async fn get_history(
     bucket_seconds: Option<i64>,
 ) -> Result<Vec<HistoryPoint>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let database = app.state::<Database>();
+        let database = app.state::<Arc<Database>>();
         match bucket_seconds.filter(|seconds| *seconds > 0) {
             Some(seconds) => database.get_compacted_history(&server_id, from_timestamp, seconds),
             None => database.get_recent_history(&server_id, from_timestamp),
@@ -700,7 +734,7 @@ async fn get_history_heatmap(
     gpu_uuids: Vec<String>,
 ) -> Result<Vec<HistoryHeatmapPoint>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let database = app.state::<Database>();
+        let database = app.state::<Arc<Database>>();
         if database.is_maintenance() {
             return Err("历史数据维护中，请稍等".into());
         }
@@ -723,7 +757,7 @@ async fn get_usage_distribution(
     requested_days: i64,
 ) -> Result<UsageDistribution, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let database = app.state::<Database>();
+        let database = app.state::<Arc<Database>>();
         if database.is_maintenance() {
             return Err("历史数据维护中，请稍等".into());
         }
@@ -735,7 +769,7 @@ async fn get_usage_distribution(
 
 #[tauri::command]
 async fn configure_remote_history(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     client_identity: State<'_, remote_history::ClientIdentity>,
     server_id: String,
 ) -> Result<(), String> {
@@ -751,7 +785,7 @@ async fn configure_remote_history(
 
 #[tauri::command]
 async fn sync_remote_history(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     server_id: String,
 ) -> Result<RemoteHistorySyncResult, String> {
     let mut server = database.get_server(&server_id)?;
@@ -827,7 +861,7 @@ async fn sync_remote_history(
 
 #[tauri::command]
 async fn retry_remote_cleanups(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     client_identity: State<'_, remote_history::ClientIdentity>,
 ) -> Result<RemoteCleanupSweepResult, String> {
     let client_id = client_identity.require()?;
@@ -877,13 +911,13 @@ async fn retry_remote_cleanups(
 }
 
 #[tauri::command]
-fn list_idle_reservations(database: State<'_, Database>) -> Result<Vec<IdleReservation>, String> {
+fn list_idle_reservations(database: State<'_, Arc<Database>>) -> Result<Vec<IdleReservation>, String> {
     database.list_idle_reservations()
 }
 
 #[tauri::command]
 fn save_idle_reservation(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     reservation: IdleReservation,
 ) -> Result<IdleReservation, String> {
     database.save_idle_reservation(reservation)
@@ -891,38 +925,38 @@ fn save_idle_reservation(
 
 #[tauri::command]
 fn delete_idle_reservation(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     reservation_id: String,
 ) -> Result<(), String> {
     database.delete_idle_reservation(&reservation_id)
 }
 
 #[tauri::command]
-fn list_projects(database: State<'_, Database>) -> Result<Vec<Project>, String> {
+fn list_projects(database: State<'_, Arc<Database>>) -> Result<Vec<Project>, String> {
     database.list_projects()
 }
 
 #[tauri::command]
-fn save_project(database: State<'_, Database>, draft: ProjectDraft) -> Result<Project, String> {
+fn save_project(database: State<'_, Arc<Database>>, draft: ProjectDraft) -> Result<Project, String> {
     database.save_project(draft)
 }
 
 #[tauri::command]
-fn delete_project(database: State<'_, Database>, project_id: String) -> Result<(), String> {
+fn delete_project(database: State<'_, Arc<Database>>, project_id: String) -> Result<(), String> {
     database.delete_project(&project_id)
 }
 
 #[tauri::command]
 async fn probe_project_paths(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     draft: ProjectDraft,
 ) -> Result<Vec<ProjectPathCheck>, String> {
-    project_sync::probe(&database, &draft).await
+    project_sync::probe(database.as_ref(), &draft).await
 }
 
 #[tauri::command]
 async fn suggest_project_paths(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     server_id: String,
     query: String,
 ) -> Result<Vec<String>, String> {
@@ -937,31 +971,31 @@ async fn suggest_project_paths(
 
 #[tauri::command]
 async fn inspect_project(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     project_id: String,
 ) -> Result<Project, String> {
     let project = database.get_project(&project_id)?;
-    project_sync::inspect(&database, &project).await
+    project_sync::inspect(database.as_ref(), &project).await
 }
 
 #[tauri::command]
 async fn inspect_project_source(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     project_id: String,
 ) -> Result<Project, String> {
     let project = database.get_project(&project_id)?;
-    project_sync::inspect_source(&database, &project).await
+    project_sync::inspect_source(database.as_ref(), &project).await
 }
 
 #[tauri::command]
 async fn sync_project(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     project_id: String,
     target_server_id: String,
     force: bool,
 ) -> Result<ProjectSyncResult, String> {
     let project = database.get_project(&project_id)?;
-    project_sync::sync(&database, &project, &target_server_id, force).await
+    project_sync::sync(database.as_ref(), &project, &target_server_id, force).await
 }
 
 #[tauri::command]
@@ -994,7 +1028,7 @@ async fn export_server_config(
     kind: String,
 ) -> Result<Option<config_transfer::SavedExport>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let exported = config_transfer::export(&app.state::<Database>(), &passphrase, &kind)?;
+        let exported = config_transfer::export(app.state::<Arc<Database>>().as_ref(), &passphrase, &kind)?;
         let mut dialog = if kind == "ssh" {
             app.dialog().file().set_file_name("ssh_config")
         } else {
@@ -1034,13 +1068,13 @@ fn read_config_transfer_file(path: String) -> Result<config_transfer::DroppedCon
 #[tauri::command]
 fn commit_server_config_import(
     app: AppHandle,
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     transfer: State<'_, config_transfer::ConfigTransferState>,
     import_id: String,
     selected_indexes: Vec<usize>,
 ) -> Result<config_transfer::TransferResult, String> {
     let app_data_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
-    transfer.commit_import(&import_id, &selected_indexes, &database, &app_data_dir)
+    transfer.commit_import(&import_id, &selected_indexes, database.as_ref(), &app_data_dir)
 }
 
 #[tauri::command]
@@ -1052,13 +1086,13 @@ fn discard_server_config_import(
 }
 
 #[tauri::command]
-fn get_settings(database: State<'_, Database>) -> Result<AppSettings, String> {
+fn get_settings(database: State<'_, Arc<Database>>) -> Result<AppSettings, String> {
     database.get_settings()
 }
 
 #[tauri::command]
 fn save_settings(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
     if settings.default_sampling_interval_seconds < 2 {
@@ -1084,7 +1118,7 @@ fn save_settings(
 
 #[tauri::command]
 async fn scan_host_key(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     server_id: String,
 ) -> Result<HostKeyInfo, String> {
     let server = database.get_server(&server_id)?;
@@ -1092,14 +1126,14 @@ async fn scan_host_key(
 }
 
 #[tauri::command]
-fn trust_host_key(database: State<'_, Database>, info: HostKeyInfo) -> Result<(), String> {
+fn trust_host_key(database: State<'_, Arc<Database>>, info: HostKeyInfo) -> Result<(), String> {
     let server = database.get_server(&info.server_id)?;
     host_key::trust(&server, &info)
 }
 
 #[tauri::command]
 async fn install_nvidia_driver(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     server_id: String,
     confirmed: bool,
 ) -> Result<String, String> {
@@ -1117,7 +1151,7 @@ async fn install_nvidia_driver(
 
 #[tauri::command]
 async fn terminate_process(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     server_id: String,
     pid: u32,
     confirmed: bool,
@@ -1136,7 +1170,7 @@ async fn terminate_process(
 
 #[tauri::command]
 async fn launch_managed_run(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     server_id: String,
     run_id: String,
     working_directory: String,
@@ -1166,7 +1200,7 @@ async fn launch_managed_run(
 
 #[tauri::command]
 async fn read_managed_run_log(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     server_id: String,
     run_id: String,
     lines: u32,
@@ -1182,7 +1216,7 @@ async fn read_managed_run_log(
 
 #[tauri::command]
 async fn get_managed_run_status(
-    database: State<'_, Database>,
+    database: State<'_, Arc<Database>>,
     server_id: String,
     run_id: String,
     pid: u32,
@@ -1194,6 +1228,406 @@ async fn get_managed_run_status(
         None
     };
     collector::managed_run_status(&server, password.as_deref(), &run_id, pid).await
+}
+
+// -----------------------------------------------------------------------------
+// Feature 1: Agent / MCP API Commands
+// -----------------------------------------------------------------------------
+
+#[tauri::command]
+fn get_agent_api_config(database: State<'_, Arc<Database>>) -> Result<AgentApiConfig, String> {
+    database.get_agent_api_config()
+}
+
+#[tauri::command]
+async fn save_agent_api_config(
+    database: State<'_, Arc<Database>>,
+    api_manager: State<'_, agent_api::AgentApiManager>,
+    config: AgentApiConfig,
+) -> Result<AgentApiStatus, String> {
+    let saved = database.save_agent_api_config(&config)?;
+    if saved.enabled {
+        api_manager.start(database.inner().clone(), saved).await
+    } else {
+        api_manager.stop();
+        api_manager.status(database.as_ref())
+    }
+}
+
+#[tauri::command]
+async fn rotate_agent_api_token(
+    database: State<'_, Arc<Database>>,
+    api_manager: State<'_, agent_api::AgentApiManager>,
+) -> Result<AgentApiStatus, String> {
+    let saved = database.rotate_agent_api_token()?;
+    if saved.enabled {
+        api_manager.start(database.inner().clone(), saved).await
+    } else {
+        api_manager.status(database.as_ref())
+    }
+}
+
+#[tauri::command]
+fn get_agent_api_status(
+    database: State<'_, Arc<Database>>,
+    api_manager: State<'_, agent_api::AgentApiManager>,
+) -> Result<AgentApiStatus, String> {
+    api_manager.status(database.as_ref())
+}
+
+#[tauri::command]
+fn list_agent_tools() -> Vec<agent_tools::ToolDefinition> {
+    agent_tools::list_tool_definitions()
+}
+
+#[tauri::command]
+async fn invoke_agent_tool(
+    database: State<'_, Arc<Database>>,
+    tool_name: String,
+    arguments: serde_json::Value,
+    allow_write: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    agent_tools::execute_tool(
+        database.as_ref(),
+        &tool_name,
+        arguments,
+        allow_write.unwrap_or(true),
+        0,
+    )
+    .await
+}
+
+// -----------------------------------------------------------------------------
+// Feature 2: Project GPU Allocation Commands
+// -----------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_project_gpu_allocations(
+    database: State<'_, Arc<Database>>,
+    project_id: Option<String>,
+    server_id: Option<String>,
+    status: Option<String>,
+) -> Result<Vec<ProjectGpuAllocation>, String> {
+    database.list_project_gpu_allocations(
+        project_id.as_deref(),
+        server_id.as_deref(),
+        status.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn save_project_gpu_allocation(
+    database: State<'_, Arc<Database>>,
+    draft: ProjectGpuAllocationDraft,
+) -> Result<ProjectGpuAllocation, String> {
+    database.save_project_gpu_allocation(draft)
+}
+
+#[tauri::command]
+fn delete_project_gpu_allocation(
+    database: State<'_, Arc<Database>>,
+    allocation_id: String,
+) -> Result<(), String> {
+    database.delete_project_gpu_allocation(&allocation_id)
+}
+
+#[tauri::command]
+fn check_gpu_allocation_conflicts(
+    database: State<'_, Arc<Database>>,
+    server_id: String,
+    gpu_index: u32,
+    mode: String,
+    exclude_allocation_id: Option<String>,
+    target_project_id: Option<String>,
+) -> Result<Vec<GpuAllocationConflict>, String> {
+    database.check_gpu_allocation_conflicts(
+        &server_id,
+        gpu_index,
+        &mode,
+        exclude_allocation_id.as_deref(),
+        target_project_id.as_deref(),
+    )
+}
+
+// -----------------------------------------------------------------------------
+// Feature 3: Automated Experiment Script Scanning & Runner Commands
+// -----------------------------------------------------------------------------
+
+#[tauri::command]
+fn get_experiment_runner_config(
+    database: State<'_, Arc<Database>>,
+) -> Result<ExperimentRunnerConfig, String> {
+    database.get_experiment_runner_config()
+}
+
+#[tauri::command]
+fn save_experiment_runner_config(
+    database: State<'_, Arc<Database>>,
+    config: ExperimentRunnerConfig,
+) -> Result<ExperimentRunnerConfig, String> {
+    database.save_experiment_runner_config(&config)
+}
+
+#[tauri::command]
+fn list_experiment_scan_sources(
+    database: State<'_, Arc<Database>>,
+) -> Result<Vec<ExperimentScanSource>, String> {
+    database.list_experiment_scan_sources()
+}
+
+#[tauri::command]
+fn save_experiment_scan_source(
+    database: State<'_, Arc<Database>>,
+    draft: ExperimentScanSourceDraft,
+) -> Result<ExperimentScanSource, String> {
+    database.save_experiment_scan_source(draft)
+}
+
+#[tauri::command]
+fn delete_experiment_scan_source(
+    database: State<'_, Arc<Database>>,
+    source_id: String,
+) -> Result<(), String> {
+    database.delete_experiment_scan_source(&source_id)
+}
+
+#[tauri::command]
+async fn scan_experiment_source(
+    database: State<'_, Arc<Database>>,
+    source_id: String,
+) -> Result<ExperimentScanResult, String> {
+    experiments::scan_source(database.as_ref(), &source_id).await
+}
+
+#[tauri::command]
+fn list_experiment_jobs(
+    database: State<'_, Arc<Database>>,
+    project_id: Option<String>,
+    status: Option<String>,
+) -> Result<Vec<ExperimentJob>, String> {
+    database.list_experiment_jobs(project_id.as_deref(), status.as_deref())
+}
+
+#[tauri::command]
+fn save_experiment_job(
+    database: State<'_, Arc<Database>>,
+    draft: ExperimentJobDraft,
+) -> Result<ExperimentJob, String> {
+    database.save_experiment_job(draft)
+}
+
+#[tauri::command]
+fn delete_experiment_job(
+    database: State<'_, Arc<Database>>,
+    job_id: String,
+) -> Result<(), String> {
+    database.delete_experiment_job(&job_id)
+}
+
+#[tauri::command]
+async fn control_experiment_job(
+    database: State<'_, Arc<Database>>,
+    job_id: String,
+    action: String,
+) -> Result<ExperimentJob, String> {
+    experiments::control_experiment_job(database.as_ref(), &job_id, &action).await
+}
+
+#[tauri::command]
+async fn tick_experiment_runner(
+    database: State<'_, Arc<Database>>,
+    runner: State<'_, experiments::ExperimentRunnerHandle>,
+    include_scan: Option<bool>,
+) -> Result<ExperimentTickReport, String> {
+    runner
+        .tick_now(database.as_ref(), include_scan.unwrap_or(true))
+        .await
+}
+
+#[tauri::command]
+async fn read_experiment_log(
+    database: State<'_, Arc<Database>>,
+    job_id: String,
+    lines: Option<u32>,
+) -> Result<String, String> {
+    experiments::read_experiment_log(database.as_ref(), &job_id, lines.unwrap_or(200)).await
+}
+
+// -----------------------------------------------------------------------------
+// Feature 4: AI Provider Management & Task Dispatch Commands
+// -----------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_ai_providers(database: State<'_, Arc<Database>>) -> Result<Vec<AiProviderConfig>, String> {
+    database.list_ai_providers()
+}
+
+#[tauri::command]
+fn save_ai_provider(
+    database: State<'_, Arc<Database>>,
+    draft: AiProviderDraft,
+) -> Result<AiProviderConfig, String> {
+    database.save_ai_provider(draft)
+}
+
+#[tauri::command]
+fn delete_ai_provider(
+    database: State<'_, Arc<Database>>,
+    provider_id: String,
+) -> Result<(), String> {
+    database.delete_ai_provider(&provider_id)
+}
+
+#[tauri::command]
+async fn test_ai_provider(
+    database: State<'_, Arc<Database>>,
+    provider_id: String,
+) -> Result<AiProviderTestResult, String> {
+    ai_manager::test_ai_provider(database.as_ref(), &provider_id).await
+}
+
+#[tauri::command]
+fn list_ai_tasks(
+    database: State<'_, Arc<Database>>,
+    limit: Option<usize>,
+) -> Result<Vec<AiTaskRecord>, String> {
+    database.list_ai_tasks(limit.unwrap_or(30))
+}
+
+#[tauri::command]
+async fn dispatch_ai_task(
+    database: State<'_, Arc<Database>>,
+    request: AiDispatchRequest,
+) -> Result<AiTaskRecord, String> {
+    ai_manager::dispatch_ai_task(database.as_ref(), request, 0).await
+}
+
+// -----------------------------------------------------------------------------
+// Feature 5: Offline / SSH-Free Telemetry Relay Commands
+// -----------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_relay_channels(
+    database: State<'_, Arc<Database>>,
+) -> Result<Vec<RelayChannelConfig>, String> {
+    database.list_relay_channels()
+}
+
+#[tauri::command]
+fn save_relay_channel(
+    database: State<'_, Arc<Database>>,
+    draft: RelayChannelDraft,
+) -> Result<RelayChannelConfig, String> {
+    database.save_relay_channel(draft)
+}
+
+#[tauri::command]
+fn delete_relay_channel(
+    database: State<'_, Arc<Database>>,
+    channel_id: String,
+) -> Result<(), String> {
+    database.delete_relay_channel(&channel_id)
+}
+
+#[tauri::command]
+async fn sync_relay_channel(
+    database: State<'_, Arc<Database>>,
+    channel_id: String,
+) -> Result<RelaySyncResult, String> {
+    relay::sync_channel(database.as_ref(), &channel_id).await
+}
+
+#[tauri::command]
+async fn push_relay_snapshot(
+    database: State<'_, Arc<Database>>,
+    channel_id: String,
+    snapshot: CompactRelaySnapshot,
+) -> Result<(), String> {
+    relay::push_snapshot_to_channel(database.as_ref(), &channel_id, &snapshot).await
+}
+
+#[tauri::command]
+fn generate_relay_agent_script(
+    database: State<'_, Arc<Database>>,
+    channel_id: String,
+    server_key: String,
+) -> Result<RelayAgentScriptBundle, String> {
+    let channel = database.get_relay_channel(&channel_id)?;
+    relay::generate_relay_agent_script(&channel, &server_key)
+}
+
+// -----------------------------------------------------------------------------
+// Feature 6: Multi-Account Codex & Antigravity Agent Hub Commands
+// -----------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_agent_accounts(
+    database: State<'_, Arc<Database>>,
+    vendor: Option<String>,
+) -> Result<Vec<AgentAccountConfig>, String> {
+    database.list_agent_accounts(vendor.as_deref())
+}
+
+#[tauri::command]
+fn save_agent_account(
+    database: State<'_, Arc<Database>>,
+    draft: AgentAccountDraft,
+) -> Result<AgentAccountConfig, String> {
+    database.save_agent_account(draft)
+}
+
+#[tauri::command]
+fn delete_agent_account(
+    database: State<'_, Arc<Database>>,
+    account_id: String,
+) -> Result<(), String> {
+    database.delete_agent_account(&account_id)
+}
+
+#[tauri::command]
+fn get_agent_usage_summary(
+    database: State<'_, Arc<Database>>,
+) -> Result<AgentUsageSummary, String> {
+    agent_hub::build_usage_summary(database.as_ref())
+}
+
+#[tauri::command]
+async fn refresh_agent_account_usage(
+    database: State<'_, Arc<Database>>,
+    account_id: String,
+) -> Result<AgentAccountConfig, String> {
+    agent_hub::refresh_agent_account_usage(database.as_ref(), &account_id).await
+}
+
+#[tauri::command]
+async fn refresh_all_agent_usage(
+    database: State<'_, Arc<Database>>,
+) -> Result<AgentUsageSummary, String> {
+    agent_hub::refresh_all_agent_usage(database.as_ref()).await
+}
+
+#[tauri::command]
+fn route_agent_account(
+    database: State<'_, Arc<Database>>,
+    request: AgentRouteRequest,
+) -> Result<AgentRouteDecision, String> {
+    agent_hub::route_agent_account(database.as_ref(), &request)
+}
+
+#[tauri::command]
+fn list_agent_dialogues(
+    database: State<'_, Arc<Database>>,
+    limit: Option<usize>,
+) -> Result<Vec<AgentDialogueSession>, String> {
+    database.list_agent_dialogues(limit.unwrap_or(20))
+}
+
+#[tauri::command]
+async fn run_agent_dialogue(
+    database: State<'_, Arc<Database>>,
+    request: AgentDialogueRequest,
+) -> Result<AgentDialogueSession, String> {
+    agent_hub::run_agent_dialogue(database.as_ref(), request).await
 }
 
 fn tray_pixel(rgba: &mut [u8], width: usize, x: usize, y: usize, alpha: u8) {
@@ -1569,16 +2003,27 @@ pub fn run() {
             if let Err(error) = process_lifetime::install() {
                 eprintln!("Windows 子进程生命周期隔离未启用：{error}");
             }
-            let app_data = app
-                .path()
-                .app_data_dir()
-                .map_err(|error| Box::<dyn std::error::Error>::from(error))?;
-            let database = Database::open(&app_data.join("racktop.sqlite")).map_err(|error| {
-                Box::<dyn std::error::Error>::from(std::io::Error::other(error))
-            })?;
+            let app_data = std::env::var("RACKTOP_DATA_DIR")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .map(PathBuf::from)
+                .map(Ok)
+                .unwrap_or_else(|| {
+                    app.path()
+                        .app_data_dir()
+                        .map_err(|error| Box::<dyn std::error::Error>::from(error))
+                })?;
+            let database = Arc::new(Database::open(&app_data.join("racktop.sqlite")).map_err(
+                |error| Box::<dyn std::error::Error>::from(std::io::Error::other(error)),
+            )?);
             let client_identity = remote_history::ClientIdentity::load_or_create(&app_data)
                 .unwrap_or_else(|error| remote_history::ClientIdentity::unavailable(&error));
-            app.manage(database);
+            let api_manager = agent_api::AgentApiManager::default();
+            let runner_handle = experiments::ExperimentRunnerHandle::default();
+            runner_handle.spawn_background(database.clone());
+            app.manage(database.clone());
+            app.manage(api_manager);
+            app.manage(runner_handle);
             app.manage(client_identity);
             app.manage(config_transfer::ConfigTransferState::default());
             app.manage(TerminalManager::default());
@@ -1587,7 +2032,20 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             app.manage(tray_theme::WindowsTrayState::default());
 
-            app.state::<Database>().set_maintenance(true);
+            if let Ok(agent_config) = database.get_agent_api_config() {
+                if agent_config.enabled {
+                    let api_app = app.handle().clone();
+                    let api_db = database.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = api_app
+                            .state::<agent_api::AgentApiManager>()
+                            .start(api_db, agent_config)
+                            .await;
+                    });
+                }
+            }
+
+            app.state::<Arc<Database>>().set_maintenance(true);
 
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
@@ -1618,12 +2076,14 @@ pub fn run() {
                 if let Err(error) = Database::migrate_usage_in_background(&maintenance_path) {
                     eprintln!("Deferred usage migration skipped: {error}");
                 } else if let Err(error) = maintenance_handle
-                    .state::<Database>()
+                    .state::<Arc<Database>>()
                     .reclaim_storage_space()
                 {
                     eprintln!("Deferred storage cleanup skipped: {error}");
                 }
-                maintenance_handle.state::<Database>().set_maintenance(false);
+                maintenance_handle
+                    .state::<Arc<Database>>()
+                    .set_maintenance(false);
             });
 
             #[cfg(target_os = "macos")]
@@ -1665,6 +2125,7 @@ pub fn run() {
                         let _ = app.emit("tray-action", event.id().as_ref());
                     }
                     "quit" => {
+                        app.state::<agent_api::AgentApiManager>().stop();
                         app.state::<TerminalManager>().close_all();
                         app.exit(0)
                     }
@@ -1677,6 +2138,7 @@ pub fn run() {
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "menu-quit" => {
+                app.state::<agent_api::AgentApiManager>().stop();
                 app.state::<TerminalManager>().close_all();
                 app.exit(0);
             }
@@ -1753,6 +2215,49 @@ pub fn run() {
             launch_managed_run,
             read_managed_run_log,
             get_managed_run_status,
+            get_agent_api_config,
+            save_agent_api_config,
+            rotate_agent_api_token,
+            get_agent_api_status,
+            list_agent_tools,
+            invoke_agent_tool,
+            list_project_gpu_allocations,
+            save_project_gpu_allocation,
+            delete_project_gpu_allocation,
+            check_gpu_allocation_conflicts,
+            get_experiment_runner_config,
+            save_experiment_runner_config,
+            list_experiment_scan_sources,
+            save_experiment_scan_source,
+            delete_experiment_scan_source,
+            scan_experiment_source,
+            list_experiment_jobs,
+            save_experiment_job,
+            delete_experiment_job,
+            control_experiment_job,
+            tick_experiment_runner,
+            read_experiment_log,
+            list_ai_providers,
+            save_ai_provider,
+            delete_ai_provider,
+            test_ai_provider,
+            list_ai_tasks,
+            dispatch_ai_task,
+            list_relay_channels,
+            save_relay_channel,
+            delete_relay_channel,
+            sync_relay_channel,
+            push_relay_snapshot,
+            generate_relay_agent_script,
+            list_agent_accounts,
+            save_agent_account,
+            delete_agent_account,
+            get_agent_usage_summary,
+            refresh_agent_account_usage,
+            refresh_all_agent_usage,
+            route_agent_account,
+            list_agent_dialogues,
+            run_agent_dialogue,
             update_tray_summary,
             window_minimize,
             window_toggle_maximize,

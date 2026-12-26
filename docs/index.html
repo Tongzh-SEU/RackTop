@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RackTop — GPU 服务器与 AI Agent 统一调度工作台</title>
+  <meta name="description" content="RackTop unifies multi-server GPU monitoring, exact project GPU allocation, automated experiment runners, SSH-free telemetry relay, MCP tools, and Codex & Antigravity multi-agent orchestration." />
+  <link rel="icon" href="assets/readme/racktop-icon.png" />
+  <link rel="stylesheet" href="site.css" />
+</head>
+<body>
+  <header class="nav">
+    <div class="nav__inner">
+      <a class="nav__brand" href="#top">
+        <img src="assets/readme/racktop-icon.png" alt="RackTop" />
+        <span>RackTop</span>
+      </a>
+      <nav class="nav__links" aria-label="Primary">
+        <a href="#orchestration" data-zh="六大新特性" data-en="6 New Features">六大新特性</a>
+        <a href="#agents" data-zh="Agent 协同" data-en="Agent Hub">Agent 协同</a>
+        <a href="#relay" data-zh="离线中继" data-en="Offline Relay">离线中继</a>
+        <a href="#workspace" data-zh="核心界面" data-en="Workspace">核心界面</a>
+        <a href="#download" data-zh="下载" data-en="Download">下载</a>
+      </nav>
+      <div class="nav__actions">
+        <button id="lang-toggle" class="pill-btn pill-btn--ghost pill-btn--sm" type="button">English</button>
+        <a class="pill-btn pill-btn--primary pill-btn--sm" href="#download" data-zh="获取 RackTop" data-en="Download">获取 RackTop</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero__badge" data-zh="全新开发版 · 服务器算力 × AI Agent 一体化调度" data-en="Next-Gen Release · GPU Fleet × AI Agent Orchestration">
+          全新开发版 · 服务器算力 × AI Agent 一体化调度
+        </div>
+        <h1>
+          <span data-zh="多台服务器，多个 Agent，" data-en="Every GPU Server. Every AI Agent.">多台服务器，多个 Agent，</span><br />
+          <span class="hero__gradient" data-zh="一个桌面指挥台。" data-en="One Native Workspace.">一个桌面指挥台。</span>
+        </h1>
+        <p class="hero__sub"
+           data-zh="RackTop 将多机 GPU 监控、项目级精确显卡分配、自动实验脚本引擎、无 SSH 离线中继，以及多账号 Codex & Antigravity 额度汇总与跨 Agent 对话融为一体。"
+           data-en="RackTop brings multi-server GPU telemetry, pinpoint project GPU allocation, automated experiment runners, SSH-free relay sync, and multi-account Codex & Antigravity orchestration into one sleek desktop app.">
+          RackTop 将多机 GPU 监控、项目级精确显卡分配、自动实验脚本引擎、无 SSH 离线中继，以及多账号 Codex &amp; Antigravity 额度汇总与跨 Agent 对话融为一体。
+        </p>
+        <div class="hero__cta">
+          <a class="pill-btn pill-btn--primary pill-btn--lg" href="#download" data-zh="下载桌面端" data-en="Download RackTop">下载桌面端</a>
+          <a class="pill-btn pill-btn--ghost pill-btn--lg" href="https://github.com/Tongzh-SEU/RackTop" target="_blank" rel="noopener noreferrer" data-zh="查看 GitHub 仓库" data-en="View on GitHub">查看 GitHub 仓库</a>
+        </div>
+
+        <div class="hero__stage reveal">
+          <img src="assets/readme/fleet-overview.png" alt="RackTop Fleet Overview" />
+        </div>
+
+        <div class="spec-strip reveal">
+          <div class="spec-item">
+            <strong>38</strong>
+            <span data-zh="标准 MCP / REST 工具" data-en="Standard MCP & REST Tools">标准 MCP / REST 工具</span>
+          </div>
+          <div class="spec-item">
+            <strong>GPU #</strong>
+            <span data-zh="精确到服务器单卡号分配" data-en="Exact Server & GPU Index Pinning">精确到服务器单卡号分配</span>
+          </div>
+          <div class="spec-item">
+            <strong>Codex ⇄ AGY</strong>
+            <span data-zh="多账号额度路由与互相对话" data-en="Multi-Account Quota & Cross-Dialogue">多账号额度路由与互相对话</span>
+          </div>
+          <div class="spec-item">
+            <strong>~1 KB</strong>
+            <span data-zh="无 SSH 离线中继精简快照" data-en="Compact SSH-Free Relay Snapshot">无 SSH 离线中继精简快照</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6 FLAGSHIP FEATURES (APPLE DARK CINEMA BENTO) -->
+    <section id="orchestration" class="section section--dark">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow" data-zh="AI 与调度中心" data-en="AI & Orchestration Center">AI 与调度中心</p>
+          <h2 data-zh="为研究者与 AI Agent 而生。" data-en="Engineered for researchers and AI agents.">为研究者与 AI Agent 而生。</h2>
+          <p data-zh="六大全新能力原生构建于 Rust + Tauri 2 内核之上，附带每一项功能的短片演示。"
+             data-en="Six flagship capabilities built natively on Rust + Tauri 2 — complete with short motion walkthroughs for every feature.">
+            六大全新能力原生构建于 Rust + Tauri 2 内核之上，附带每一项功能的短片演示。
+          </p>
+        </div>
+
+        <div class="bento">
+          <!-- Feature 1: MCP & Agent API -->
+          <article class="bento-card bento-card--wide reveal">
+            <div>
+              <span class="bento-card__tag" data-zh="01 · AI / MCP 接口" data-en="01 · AI & MCP Interface">01 · AI / MCP 接口</span>
+              <h3 data-zh="让你的 AI 直接接管 RackTop。" data-en="Let your AI agents drive RackTop natively.">让你的 AI 直接接管 RackTop。</h3>
+              <p data-zh="同时提供标准 stdio MCP 服务（racktop-mcp）与仅本机监听的 Bearer 认证 HTTP REST + /mcp 端点，一行配置接入 Claude Desktop、Cursor、Codex 与 Antigravity。"
+                 data-en="Exposes both a standalone stdio MCP server (racktop-mcp) and a localhost-only Bearer-authenticated HTTP REST + /mcp endpoint for Claude Desktop, Cursor, Codex, and Antigravity.">
+                同时提供标准 stdio MCP 服务（racktop-mcp）与仅本机监听的 Bearer 认证 HTTP REST + /mcp 端点，一行配置接入 Claude Desktop、Cursor、Codex 与 Antigravity。
+              </p>
+              <div class="code-pill">{"mcpServers":{"racktop":{"command":"racktop-mcp","args":["--data-dir","~/.racktop"]}}}</div>
+            </div>
+            <div class="video-frame">
+              <video controls muted playsinline preload="metadata" poster="assets/readme/fleet-overview.png">
+                <source src="demos/01_mcp_agent_api.mp4" type="video/mp4" />
+              </video>
+            </div>
+          </article>
+
+          <!-- Feature 2: Exact Project GPU Allocation -->
+          <article class="bento-card reveal">
+            <div>
+              <span class="bento-card__tag" data-zh="02 · 项目级显卡分配" data-en="02 · Pinpoint GPU Allocation">02 · 项目级显卡分配</span>
+              <h3 data-zh="精确到具体服务器的每一张显卡号。" data-en="Pinpoint down to the exact server and GPU index.">精确到具体服务器的每一张显卡号。</h3>
+              <p data-zh="动态增删改查项目专属 GPU，内置独占/共享冲突检测、暂停恢复与强制重分配；项目卡片与启动弹窗联动显示，并开放全部 Agent CRUD 工具。"
+                 data-en="Dynamically create, edit, pause, or release exact (serverId, gpuIndex) assignments with exclusive/shared conflict validation and full MCP/Agent CRUD.">
+                动态增删改查项目专属 GPU，内置独占/共享冲突检测、暂停恢复与强制重分配；项目卡片与启动弹窗联动显示，并开放全部 Agent CRUD 工具。
+              </p>
+            </div>
+            <div class="video-frame">
+              <video controls muted playsinline preload="metadata" poster="assets/readme/idle-compute.png">
+                <source src="demos/02_project_gpu_allocation.mp4" type="video/mp4" />
+              </video>
+            </div>
+          </article>
+
+          <!-- Feature 3: Automated Experiment Runner -->
+          <article class="bento-card reveal">
+            <div>
+              <span class="bento-card__tag" data-zh="03 · 实验自动调度" data-en="03 · Auto Experiment Runner">03 · 实验自动调度</span>
+              <h3 data-zh="扫描脚本，无缝排队，失败自动唤起 AI。" data-en="Scan scripts. Run seamlessly. Wake AI on failure.">扫描脚本，无缝排队，失败自动唤起 AI。</h3>
+              <p data-zh="自动发现目录中的 racktop-experiments.json 与 # @racktop 脚本，遵循依赖链与项目显卡分配自动注入 CUDA_VISIBLE_DEVICES，异常重试耗尽后自动唤醒 AI 读日志诊断。"
+                 data-en="Automatically discovers manifests and annotated scripts, enforces dependsOn order and project GPU allocations, and escalates persistent failures to AI log diagnosis.">
+                自动发现目录中的 racktop-experiments.json 与 # @racktop 脚本，遵循依赖链与项目显卡分配自动注入 CUDA_VISIBLE_DEVICES，异常重试耗尽后自动唤醒 AI 读日志诊断。
+              </p>
+            </div>
+            <div class="video-frame">
+              <video controls muted playsinline preload="metadata" poster="assets/readme/launch-task.png">
+                <source src="demos/03_auto_experiment_runner.mp4" type="video/mp4" />
+              </video>
+            </div>
+          </article>
+
+          <!-- Feature 4: AI Provider Management -->
+          <article class="bento-card reveal">
+            <div>
+              <span class="bento-card__tag" data-zh="04 · AI API 接入管理" data-en="04 · AI Provider Dispatch">04 · AI API 接入管理</span>
+              <h3 data-zh="一句话，调度整套 GPU 集群。" data-en="One prompt to orchestrate the entire cluster.">一句话，调度整套 GPU 集群。</h3>
+              <p data-zh="原生支持 OpenAI 兼容（DeepSeek / Qwen / Ollama / vLLM）、Anthropic Claude 与 Google Gemini，内置安全密钥隔离、一键连通测试与多轮工具调用审计。"
+                 data-en="Connect OpenAI-compatible (DeepSeek, Qwen, Ollama, vLLM), Anthropic Claude, and Google Gemini APIs with secure key isolation, execute vs. plan-only modes, and tool-call audit trails.">
+                原生支持 OpenAI 兼容（DeepSeek / Qwen / Ollama / vLLM）、Anthropic Claude 与 Google Gemini，内置安全密钥隔离、一键连通测试与多轮工具调用审计。
+              </p>
+            </div>
+            <div class="video-frame">
+              <video controls muted playsinline preload="metadata" poster="assets/readme/overview.png">
+                <source src="demos/04_ai_provider_dispatch.mp4" type="video/mp4" />
+              </video>
+            </div>
+          </article>
+
+          <!-- Feature 5: Offline Telemetry Relay -->
+          <article id="relay" class="bento-card reveal">
+            <div>
+              <span class="bento-card__tag" data-zh="05 · 无 SSH 离线中继" data-en="05 · SSH-Free Telemetry Relay">05 · 无 SSH 离线中继</span>
+              <h3 data-zh="没有 SSH，也能随时掌握每一张卡。" data-en="No SSH required. Mobile-ready telemetry.">没有 SSH，也能随时掌握每一张卡。</h3>
+              <p data-zh="支持私有 GitHub 仓库（ETag 零配额轮询）、Secret Gist（零历史膨胀）与自建 HTTPS 端点；零依赖 POSIX 脚本每分钟推送 ~1 KB 快照，SSH 断连自动回退。"
+                 data-en="Relay ~1 KB snapshots via Private GitHub Repo (zero-quota ETag polling), Secret GitHub Gist, or HTTPS Worker. Zero-dependency POSIX server script with automatic SSH fallback.">
+                支持私有 GitHub 仓库（ETag 零配额轮询）、Secret Gist（零历史膨胀）与自建 HTTPS 端点；零依赖 POSIX 脚本每分钟推送 ~1 KB 快照，SSH 断连自动回退。
+              </p>
+            </div>
+            <div class="video-frame">
+              <video controls muted playsinline preload="metadata" poster="assets/readme/history-heatmap.png">
+                <source src="demos/05_offline_telemetry_relay.mp4" type="video/mp4" />
+              </video>
+            </div>
+          </article>
+
+          <!-- Feature 6: Multi-Account Codex & Antigravity Agent Hub -->
+          <article id="agents" class="bento-card bento-card--wide reveal">
+            <div>
+              <span class="bento-card__tag" data-zh="06 · 多账号 Agent 协同" data-en="06 · Codex & Antigravity Hub">06 · 多账号 Agent 协同</span>
+              <h3 data-zh="汇总 Codex 与 Antigravity 多账号额度，并让它们互相对话。" data-en="Aggregate Codex & Antigravity quotas. Let them collaborate.">汇总 Codex 与 Antigravity 多账号额度，并让它们互相对话。</h3>
+              <p data-zh="统一纳管多账号与多 API Key，实时汇总 5 小时/7 天速率窗口、模型配额与费用；总 Agent 按剩余额度自动或手动派发子 Agent，或直接发起 Codex ⇄ Antigravity 多轮对话。"
+                 data-en="Track remaining 5h/7d windows, per-model quotas, tokens, and costs across multiple Codex and Antigravity accounts & API keys. Let a Master Agent auto-route sub-agents by quota, or launch direct Codex ⇄ Antigravity peer dialogues.">
+                统一纳管多账号与多 API Key，实时汇总 5 小时/7 天速率窗口、模型配额与费用；总 Agent 按剩余额度自动或手动派发子 Agent，或直接发起 Codex ⇄ Antigravity 多轮对话。
+              </p>
+              <ul class="bento-points">
+                <li data-zh="支持本地 CLI 会话日志、Usage / Quota API 轮询与实时 Token 计费" data-en="Local session JSONL parsing, Usage/Quota API polling & live token metering">支持本地 CLI 会话日志、Usage / Quota API 轮询与实时 Token 计费</li>
+                <li data-zh="auto_quota 自动优选高余量账号 · manual 精确锁死指定账号" data-en="auto_quota picks highest-headroom account · manual pins exact account">auto_quota 自动优选高余量账号 · manual 精确锁死指定账号</li>
+                <li data-zh="总 Agent 任务拆解（master_delegate）与双模型互审（peer_dialogue）" data-en="Master delegation (master_delegate) & multi-round peer dialogue (peer_dialogue)">总 Agent 任务拆解（master_delegate）与双模型互审（peer_dialogue）</li>
+              </ul>
+            </div>
+            <div class="video-frame">
+              <video controls muted playsinline preload="metadata" poster="assets/readme/sync-dialog.png">
+                <source src="demos/06_multi_agent_hub.mp4" type="video/mp4" />
+              </video>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE WORKSPACE SHOWCASE -->
+    <section id="workspace" class="section section--alt">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow" data-zh="桌面工作台" data-en="Desktop Workspace">桌面工作台</p>
+          <h2 data-zh="原生流畅，一眼洞悉全集群。" data-en="Native speed. Complete cluster clarity.">原生流畅，一眼洞悉全集群。</h2>
+          <p data-zh="内置中英文双语无缝切换，覆盖服务器监控、空闲算力、热力图、项目同步、受管启动与远程终端。"
+             data-en="Built-in Chinese & English bilingual UI covering fleet monitoring, idle compute, heatmaps, asset sync, managed launches, and SSH terminals.">
+            内置中英文双语无缝切换，覆盖服务器监控、空闲算力、热力图、项目同步、受管启动与远程终端。
+          </p>
+        </div>
+
+        <div id="showcase-tabs" class="showcase-tabs reveal" role="tablist"></div>
+        <div class="showcase-panel reveal">
+          <img id="showcase-img" src="assets/readme/fleet-overview.png" alt="RackTop Workspace" />
+          <p id="showcase-caption" class="showcase-caption"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECURITY & PRIVACY -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow" data-zh="安全与隐私" data-en="Security & Local-First">安全与隐私</p>
+          <h2 data-zh="你的集群数据，永远属于你。" data-en="Local-first. Verified by design.">你的集群数据，永远属于你。</h2>
+          <p data-zh="无云端追踪、无未确认主机自动信任、API 密钥与 SSH 凭据绝不落盘明文日志。"
+             data-en="Zero telemetry tracking, strict SSH host key verification, and isolated secret storage across macOS, Windows, and Linux.">
+            无云端追踪、无未确认主机自动信任、API 密钥与 SSH 凭据绝不落盘明文日志。
+          </p>
+        </div>
+
+        <div class="three-grid reveal">
+          <div class="info-card">
+            <h3 data-zh="严格 SSH 主机指纹核验" data-en="Strict Host Key Verification">严格 SSH 主机指纹核验</h3>
+            <p data-zh="支持 SSH Agent、私钥、密码与多跳 ProxyJump，指纹变化立即拦截连接，不自动执行 sudo。"
+               data-en="Supports SSH Agent, private keys, passwords, and multi-hop ProxyJump. Fingerprint changes block immediately without ever running sudo.">
+              支持 SSH Agent、私钥、密码与多跳 ProxyJump，指纹变化立即拦截连接，不自动执行 sudo。
+            </p>
+          </div>
+          <div class="info-card">
+            <h3 data-zh="仅本机认证 Agent 接口" data-en="Localhost-Only Agent API">仅本机认证 Agent 接口</h3>
+            <p data-zh="HTTP /mcp 强制仅绑定 127.0.0.1 / localhost，默认启用 Bearer Token 认证与只读安全开关。"
+               data-en="HTTP /mcp strictly binds to 127.0.0.1 / localhost with Bearer token authentication and a read-only safety switch.">
+              HTTP /mcp 强制仅绑定 127.0.0.1 / localhost，默认启用 Bearer Token 认证与只读安全开关。
+            </p>
+          </div>
+          <div class="info-card">
+            <h3 data-zh="中英文双语 · 开源透明" data-en="Bilingual & Open Source">中英文双语 · 开源透明</h3>
+            <p data-zh="GPL-3.0 开源协议，Tauri 2 + Rust + React 构建，支持简体中文与英文实时切换。"
+               data-en="GPL-3.0 licensed, built with Tauri 2, Rust, and React, featuring instant Chinese & English language switching.">
+              GPL-3.0 开源协议，Tauri 2 + Rust + React 构建，支持简体中文与英文实时切换。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DOWNLOAD -->
+    <section id="download" class="section section--alt">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow" data-zh="跨平台桌面端" data-en="Cross-Platform Desktop">跨平台桌面端</p>
+          <h2 data-zh="立即开始使用 RackTop。" data-en="Get RackTop for your desktop.">立即开始使用 RackTop。</h2>
+          <p data-zh="原生支持 macOS Apple Silicon、Windows x64 与 Linux Ubuntu/Debian，同时提供源码构建与 MCP 二进制。"
+             data-en="Native builds for macOS Apple Silicon, Windows x64, and Linux Ubuntu/Debian — plus standalone racktop-mcp binary.">
+            原生支持 macOS Apple Silicon、Windows x64 与 Linux Ubuntu/Debian，同时提供源码构建与 MCP 二进制。
+          </p>
+        </div>
+
+        <div class="three-grid reveal">
+          <div class="info-card">
+            <h3>macOS Apple Silicon</h3>
+            <span class="info-card__meta">RackTop_1.26.3_macos-arm64-unsigned.dmg</span>
+            <p data-zh="原生 Apple Silicon 体验，支持系统菜单栏状态与系统钥匙串隔离存储。"
+               data-en="Native Apple Silicon desktop app with menu bar status and Keychain credential protection.">
+              原生 Apple Silicon 体验，支持系统菜单栏状态与系统钥匙串隔离存储。
+            </p>
+            <a class="pill-btn pill-btn--primary" href="https://github.com/Tongzh-SEU/RackTop/releases/latest" target="_blank" rel="noopener noreferrer" data-zh="下载 macOS 版" data-en="Download for macOS">下载 macOS 版</a>
+          </div>
+          <div class="info-card">
+            <h3>Windows x64</h3>
+            <span class="info-card__meta">RackTop_1.26.3_x64-setup.exe</span>
+            <p data-zh="原生系统托盘主题自适应、Windows 凭据管理器支持与自动更新。"
+               data-en="Adaptive system tray icon, Windows Credential Manager integration, and in-app updates.">
+              原生系统托盘主题自适应、Windows 凭据管理器支持与自动更新。
+            </p>
+            <a class="pill-btn pill-btn--primary" href="https://github.com/Tongzh-SEU/RackTop/releases/latest" target="_blank" rel="noopener noreferrer" data-zh="下载 Windows 版" data-en="Download for Windows">下载 Windows 版</a>
+          </div>
+          <div class="info-card">
+            <h3>Linux x64</h3>
+            <span class="info-card__meta">DEB &amp; Portable AppImage</span>
+            <p data-zh="提供 Ubuntu/Debian DEB 安装包与便携 AppImage，内置 NVIDIA / 昇腾 / PPU 采集支持。"
+               data-en="Ubuntu/Debian DEB installer and portable AppImage with NVIDIA, Ascend, and PPU telemetry support.">
+              提供 Ubuntu/Debian DEB 安装包与便携 AppImage，内置 NVIDIA / 昇腾 / PPU 采集支持。
+            </p>
+            <a class="pill-btn pill-btn--primary" href="https://github.com/Tongzh-SEU/RackTop/releases/latest" target="_blank" rel="noopener noreferrer" data-zh="下载 Linux 版" data-en="Download for Linux">下载 Linux 版</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <div>
+        <strong>RackTop</strong> · <span data-zh="面向研究者与 AI Agent 的 GPU 算力工作台（GPL-3.0）" data-en="GPU Fleet & AI Agent Workspace (GPL-3.0)">面向研究者与 AI Agent 的 GPU 算力工作台（GPL-3.0）</span>
+      </div>
+      <div class="footer__links">
+        <a href="https://github.com/Tongzh-SEU/RackTop" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/Tongzh-SEU/RackTop/blob/develop/README.md" target="_blank" rel="noopener noreferrer" data-zh="中文文档" data-en="Chinese README">中文文档</a>
+        <a href="https://github.com/Tongzh-SEU/RackTop/blob/develop/README_EN.md" target="_blank" rel="noopener noreferrer" data-zh="英文文档" data-en="English README">英文文档</a>
+        <a href="https://github.com/Tongzh-SEU/RackTop/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="site.js"></script>
+</body>
+</html>

@@ -24,6 +24,10 @@ name = "racktop-probe"
 path = "src/bin/racktop-probe.rs"
 required-features = ["integration-probe"]
 
+[[bin]]
+name = "racktop-mcp"
+path = "src/bin/racktop-mcp.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -33,7 +37,7 @@ tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["process", "time", "rt-multi-thread", "macros", "io-util", "sync"] }
+tokio = { version = "1", features = ["process", "time", "rt-multi-thread", "macros", "io-util", "io-std", "sync", "net"] }
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 uuid = { version = "1", features = ["v4"] }
 dirs = "6"
@@ -43,6 +47,8 @@ base64 = "0.22"
 ring = "0.17"
 sha2 = "0.10"
 portable-pty = "0.9.0"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-dialog = "2"
@@ -56,7 +62,6 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 gio = "0.18"
 notify-rust = "4.18"
 hyper-util = { version = "0.1", features = ["client-proxy"] }
-reqwest = { version = "0.13", default-features = false }
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 tauri-plugin-single-instance = "2"
 
@@ -65,6 +70,3 @@ notify-rust = "4.18"
 
 [dev-dependencies]
 tempfile = "3"
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
