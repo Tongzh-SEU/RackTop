@@ -1744,6 +1744,7 @@ impl Database {
                 .map_err(|error| error.to_string())?;
         }
         migrate_projects_to_detached_sources(&mut connection)?;
+        crate::storage_orchestration::init_schema(&connection)?;
         connection
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS local_usage_minutes (
@@ -2274,6 +2275,9 @@ impl Database {
             }
         }
         Self::queue_credential_reclaim(&transaction, imported_key.into_iter().collect(), old_hops)?;
+        transaction
+            .execute("DELETE FROM project_gpu_allocations WHERE server_id=?1", [id])
+            .map_err(|error| error.to_string())?;
         transaction
             .execute("DELETE FROM servers WHERE id=?1", [id])
             .map_err(|error| error.to_string())?;
@@ -4157,9 +4161,27 @@ impl Database {
             connection.execute("UPDATE projects SET dataset_ids_json=?2,model_ids_json=?3,updated_at=unixepoch() WHERE id=?1", params![id, serde_json::to_string(&dataset_ids).map_err(|error| error.to_string())?, serde_json::to_string(&model_ids).map_err(|error| error.to_string())?]).map_err(|error| error.to_string())?;
         }
         connection
+            .execute("DELETE FROM project_gpu_allocations WHERE project_id=?1", [project_id])
+            .map_err(|error| error.to_string())?;
+        connection
             .execute("DELETE FROM projects WHERE id=?1", [project_id])
             .map_err(|error| error.to_string())?;
         Ok(())
+    }
+
+    pub(crate) fn with_connection<T, F>(&self, operation: F) -> Result<T, String>
+    where
+        F: FnOnce(&Connection) -> Result<T, String>,
+    {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        operation(&connection)
+    }
+
+    pub fn data_dir(&self) -> PathBuf {
+        self.path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
     }
 }
 
