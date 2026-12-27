@@ -569,6 +569,8 @@ pub struct AppSettings {
     pub reduce_motion: bool,
     #[serde(default = "default_true")]
     pub show_add_server_guide: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -610,6 +612,7 @@ impl Default for AppSettings {
             menu_bar_mode: default_menu_bar_mode(),
             reduce_motion: false,
             show_add_server_guide: true,
+            language: None,
         }
     }
 }

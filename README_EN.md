@@ -2,6 +2,8 @@
   🌐 Language:
   <a href="./README.md"><kbd>简体中文</kbd></a>
   <kbd><strong>✔ English</strong></kbd>
+  ·
+  <a href="https://tongzh-seu.github.io/RackTop/?lang=en"><kbd>✨ Product Website</kbd></a>
 </div>
 
 <p align="center">
@@ -74,6 +76,45 @@ Of course, building the app itself also consumed plenty of tokens. At least now,
 - **Launch profiles and job management**: Save project-level launch profiles and switch working directories, GPU IDs, shell commands, hyperparameters, and log paths across servers and GPUs before launching and monitoring jobs from one place.
 - **Runtime status and history**: Inspect RackTop jobs and external processes, logs, resource monitoring, history heatmaps, and notifications for offline servers, high temperatures, idle resources, and process exits.
 - **Secure connections**: Supports SSH Agent, keys, passwords, `~/.ssh/config`, ProxyJump, and host key fingerprint verification. Unknown hosts are never accepted automatically.
+- **Full Chinese & English bilingual UI**: Switch instantaneously between Simplified Chinese and English from the top bar or **Settings → General**, paired with bilingual docs and an [Apple-inspired GitHub Pages product website](https://tongzh-seu.github.io/RackTop/?lang=en).
+
+## AI Orchestration, Exact GPU Allocation & Multi-Agent Hub (Dev Features)
+
+RackTop now unifies **GPU server management** and **AI agent orchestration** inside the **AI & Orchestration** workspace and standard MCP/HTTP APIs:
+
+1. **Standard AI & MCP Interface (`racktop-mcp` + Authenticated Localhost HTTP `/mcp`)**
+   - Exposes 38 unified MCP tools, 7 read-only resources (`racktop://cluster/overview`, `racktop://allocations`, `racktop://agents`, etc.), and prompt templates.
+   - Ships both a standalone stdio MCP server (`racktop-mcp`) and a localhost-only (`127.0.0.1`) Bearer-authenticated HTTP REST + `/mcp` server so Claude Desktop, Cursor, Codex, and Antigravity can manage RackTop directly.
+   - Promo video: [`docs/demos/01_mcp_agent_api.mp4`](docs/demos/01_mcp_agent_api.mp4)
+2. **Project-Level Pinpoint GPU Allocation (`serverId + gpuIndex`)**
+   - Dynamically create, inspect, edit, pause/resume, force-reassign, and release exact GPU indices per project with `exclusive`/`shared` conflict detection, live VRAM/utilization telemetry, and full MCP/Agent CRUD.
+   - Promo video: [`docs/demos/02_project_gpu_allocation.mp4`](docs/demos/02_project_gpu_allocation.mp4)
+3. **Automated Experiment Script Loader & Runner (with AI Wake-Up)**
+   - Continuously scans local or remote SSH directories for `racktop-experiments.json` manifests and `# @racktop`-annotated `.sh`/`.py` scripts, deduplicates and queues runs respecting `dependsOn` and project GPU allocations (`CUDA_VISIBLE_DEVICES` / `ASCEND_RT_VISIBLE_DEVICES`), retries automatically, and wakes AI to inspect logs and recover when failures persist.
+   - Promo video: [`docs/demos/03_auto_experiment_runner.mp4`](docs/demos/03_auto_experiment_runner.mp4)
+4. **AI Provider Access & Natural-Language Task Dispatch**
+   - Manage OpenAI-compatible (DeepSeek, Qwen, vLLM, Ollama), Anthropic Claude, and Google Gemini APIs with isolated credential storage or environment variables, and dispatch natural-language cluster management tasks in `execute` or read-only `plan_only` mode with full tool-call audit trails.
+   - Promo video: [`docs/demos/04_ai_provider_dispatch.mp4`](docs/demos/04_ai_provider_dispatch.mp4)
+5. **SSH-Free Offline Telemetry Relay (Mobile-Ready)**
+   - When direct SSH is blocked or you are off-network, a zero-dependency POSIX push agent on each GPU server periodically syncs compact ~1 KB JSON telemetry (with change-threshold deduplication) to a **Private GitHub Repo (zero-quota ETag polling)**, **Secret GitHub Gist (zero git history bloat)**, or **Custom HTTPS / Cloudflare Worker endpoint**. RackTop automatically falls back to relay snapshots when SSH fails, laying the foundation for a future mobile client.
+   - Promo video: [`docs/demos/05_offline_telemetry_relay.mp4`](docs/demos/05_offline_telemetry_relay.mp4)
+6. **AI Agent Hub: Multi-Account Codex & Antigravity Quota Aggregation & Cross-Dialogue**
+   - Manage multiple **Codex** and **Antigravity** accounts and API keys (`api_key`, `oauth_profile`, `local_cli`), aggregate remaining 5h/7d rate windows, per-model quotas, tokens, and estimated USD cost from local session directories, Usage APIs, or live metering.
+   - Orchestrate **Master Agent → Sub-Agent delegation (`master_delegate`)** using automatic remaining-quota routing or manual account pinning, or run **multi-round direct Codex ⇄ Antigravity peer dialogue (`peer_dialogue`)**.
+   - Promo video: [`docs/demos/06_multi_agent_hub.mp4`](docs/demos/06_multi_agent_hub.mp4)
+
+### Quick MCP Setup
+
+```json
+{
+  "mcpServers": {
+    "racktop": {
+      "command": "racktop-mcp",
+      "args": ["--data-dir", "~/Library/Application Support/com.racktop.desktop"]
+    }
+  }
+}
+```
 
 ## Security and Data
 
