@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { aggregateTelemetryPreview } from '../utils/telemetryPreview'
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
-import type { AppSettings, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation, InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult, ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck, ProjectSyncProgress, ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult, Server, ServerConfigExport, ServerConfigImportPreview, ServerConfigImportResult, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution } from '../types/models'
+import type { AgentAccountConfig, AgentAccountDraft, AgentDialogueRequest, AgentDialogueSession, AgentRouteDecision, AgentRouteRequest, AgentUsageSummary, AgentVendorUsageSummary, AppSettings, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation, InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult, ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck, ProjectSyncProgress, ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult, Server, ServerConfigExport, ServerConfigImportPreview, ServerConfigImportResult, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution } from '../types/models'
 import { clampPercent, gpuMemoryPercent, hasOtherUserGpuWorkload } from '../utils/gpu'
 import { normalizeIdleFilters } from '../utils/idleFilters'
 import { RACKTOP_MANAGED_IDENTITY_PATH } from '../utils/sshSetup'
@@ -299,6 +299,151 @@ let browserProjects: Project[] = [
 ]
 const browserProjectSyncProgress: ProjectSyncProgress[] = [{ projectId: 'demo-project-waterflower', targetServerId: 'demo-h100', transferredBytes: 31 * 1024, resumedBytes: 12 * 1024, totalBytes: 48 * 1024, startedAt: now - 12, state: 'transferring' }]
 const historyRequests = new Map<string, { expiresAt: number; request: Promise<HistoryPoint[]>; timer: ReturnType<typeof setTimeout> }>()
+let browserAgentAccounts: AgentAccountConfig[] = [
+  {
+    id: 'demo-codex-personal',
+    name: 'Codex 个人订阅 (CLI)',
+    vendor: 'codex',
+    authMode: 'local_cli',
+    protocol: 'openai_compatible',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-5.4-codex',
+    usageSource: 'local_session_dir',
+    sessionDir: '~/.codex/sessions',
+    usageApiUrl: null,
+    apiKeyEnvVar: 'OPENAI_API_KEY',
+    hasApiKey: true,
+    apiKeyPreview: 'sk-c••••a81e',
+    capabilityTags: ['coding', 'scripts'],
+    priority: 100,
+    monthlyBudgetUsd: 0,
+    windowTokenLimit: 0,
+    enabled: true,
+    sessionUsedPercent: 72,
+    weeklyUsedPercent: 44,
+    remainingPercent: 28,
+    sessionResetAt: now + 7_200,
+    weeklyResetAt: now + 240_000,
+    inputTokens: 482_000,
+    outputTokens: 96_500,
+    cachedTokens: 120_000,
+    estimatedCostUsd: 2.02,
+    modelQuotas: [],
+    healthStatus: 'healthy',
+    lastSyncedAt: now - 45,
+    lastError: null,
+    createdAt: now - 86_400,
+    updatedAt: now - 45,
+  },
+  {
+    id: 'demo-codex-team',
+    name: 'Codex 团队 API (备用高额)',
+    vendor: 'codex',
+    authMode: 'api_key',
+    protocol: 'openai_compatible',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-5.4-codex',
+    usageSource: 'usage_api',
+    sessionDir: null,
+    usageApiUrl: 'https://api.openai.com/v1/organization/usage/completions',
+    apiKeyEnvVar: 'CODEX_TEAM_API_KEY',
+    hasApiKey: true,
+    apiKeyPreview: 'sk-t••••994c',
+    capabilityTags: ['coding', 'orchestration'],
+    priority: 115,
+    monthlyBudgetUsd: 200,
+    windowTokenLimit: 0,
+    enabled: true,
+    sessionUsedPercent: 14,
+    weeklyUsedPercent: 11,
+    remainingPercent: 86,
+    sessionResetAt: now + 14_400,
+    weeklyResetAt: now + 420_000,
+    inputTokens: 145_000,
+    outputTokens: 32_000,
+    cachedTokens: 28_000,
+    estimatedCostUsd: 0.66,
+    modelQuotas: [],
+    healthStatus: 'healthy',
+    lastSyncedAt: now - 30,
+    lastError: null,
+    createdAt: now - 86_400,
+    updatedAt: now - 30,
+  },
+  {
+    id: 'demo-agy-main',
+    name: 'Antigravity 主账号 (OAuth)',
+    vendor: 'antigravity',
+    authMode: 'oauth_profile',
+    protocol: 'gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    model: 'gemini-3-pro',
+    usageSource: 'local_session_dir',
+    sessionDir: '~/.gemini/antigravity/usage',
+    usageApiUrl: null,
+    apiKeyEnvVar: 'GEMINI_API_KEY',
+    hasApiKey: true,
+    apiKeyPreview: 'AIza••••72d1',
+    capabilityTags: ['planning', 'review', 'orchestration'],
+    priority: 120,
+    monthlyBudgetUsd: 0,
+    windowTokenLimit: 0,
+    enabled: true,
+    sessionUsedPercent: 12,
+    weeklyUsedPercent: 18,
+    remainingPercent: 88,
+    sessionResetAt: now + 10_800,
+    weeklyResetAt: now + 300_000,
+    inputTokens: 310_000,
+    outputTokens: 78_000,
+    cachedTokens: 85_000,
+    estimatedCostUsd: 1.09,
+    modelQuotas: [
+      { model: 'Gemini 3 Pro', remainingFraction: 0.88, usedPercent: 12, resetAt: now + 10_800 },
+      { model: 'Claude 4.5 Sonnet', remainingFraction: 0.74, usedPercent: 26, resetAt: now + 10_800 },
+    ],
+    healthStatus: 'healthy',
+    lastSyncedAt: now - 25,
+    lastError: null,
+    createdAt: now - 86_400,
+    updatedAt: now - 25,
+  },
+]
+let browserAgentDialogues: AgentDialogueSession[] = []
+
+function buildBrowserAgentUsageSummary(): AgentUsageSummary {
+  const vendors: AgentVendorUsageSummary[] = ['codex', 'antigravity'].map((vendor) => {
+    const list = browserAgentAccounts.filter((a) => a.vendor === vendor)
+    const enabled = list.filter((a) => a.enabled)
+    const healthy = enabled.filter((a) => a.healthStatus === 'healthy' || a.healthStatus === 'low_quota')
+    const best = [...enabled].sort((a, b) => (b.remainingPercent + b.priority * 0.15) - (a.remainingPercent + a.priority * 0.15))[0]
+    return {
+      vendor,
+      accountCount: list.length,
+      enabledCount: enabled.length,
+      healthyCount: healthy.length,
+      avgRemainingPercent: enabled.length ? Math.round((enabled.reduce((s, a) => s + a.remainingPercent, 0) / enabled.length) * 10) / 10 : 0,
+      maxRemainingPercent: enabled.length ? Math.max(...enabled.map((a) => a.remainingPercent)) : 0,
+      totalInputTokens: list.reduce((s, a) => s + a.inputTokens, 0),
+      totalOutputTokens: list.reduce((s, a) => s + a.outputTokens, 0),
+      totalCachedTokens: list.reduce((s, a) => s + a.cachedTokens, 0),
+      totalCostUsd: Math.round(list.reduce((s, a) => s + a.estimatedCostUsd, 0) * 10000) / 10000,
+      recommendedAccountId: best?.id ?? null,
+      recommendedAccountName: best?.name ?? null,
+    }
+  })
+  const bestOverall = [...browserAgentAccounts.filter((a) => a.enabled)].sort((a, b) => b.remainingPercent - a.remainingPercent)[0]
+  return {
+    generatedAt: Math.floor(Date.now() / 1000),
+    vendors,
+    accounts: [...browserAgentAccounts],
+    totalTokens: browserAgentAccounts.reduce((s, a) => s + a.inputTokens + a.outputTokens, 0),
+    totalCostUsd: Math.round(browserAgentAccounts.reduce((s, a) => s + a.estimatedCostUsd, 0) * 10000) / 10000,
+    bestCodexAccountId: vendors.find((v) => v.vendor === 'codex')?.recommendedAccountId ?? null,
+    bestAntigravityAccountId: vendors.find((v) => v.vendor === 'antigravity')?.recommendedAccountId ?? null,
+    bestOverallAccountId: bestOverall?.id ?? null,
+  }
+}
 const MAX_HISTORY_REQUESTS = 32
 const browserInteractionSummary: InteractionLogSummary = { sentBytes: 0, responseBytes: 0, storedBytes: 0, localStorageBytes: 36.3 * 1024 ** 2, failureCount: 0, servers: [] }
 
@@ -692,5 +837,120 @@ export const api = {
     const unlisten = await listen('notification-activation', read)
     read()
     return unlisten
+  },
+  async listAgentAccounts(vendor?: string): Promise<AgentAccountConfig[]> {
+    if (isTauri) return invoke('list_agent_accounts', { vendor: vendor ?? null })
+    return browserAgentAccounts.filter((item) => !vendor || item.vendor === vendor)
+  },
+  async saveAgentAccount(draft: AgentAccountDraft): Promise<AgentAccountConfig> {
+    if (isTauri) return invoke('save_agent_account', { draft })
+    const ts = Math.floor(Date.now() / 1000)
+    const id = draft.id ?? crypto.randomUUID()
+    const existing = browserAgentAccounts.find((item) => item.id === id)
+    const saved: AgentAccountConfig = {
+      id,
+      name: draft.name,
+      vendor: draft.vendor,
+      authMode: draft.authMode,
+      protocol: draft.protocol,
+      baseUrl: draft.baseUrl,
+      model: draft.model,
+      usageSource: draft.usageSource,
+      sessionDir: draft.sessionDir ?? null,
+      usageApiUrl: draft.usageApiUrl ?? null,
+      apiKeyEnvVar: draft.apiKeyEnvVar ?? null,
+      hasApiKey: draft.clearApiKey ? false : Boolean(draft.apiKey || existing?.hasApiKey),
+      apiKeyPreview: draft.clearApiKey ? null : draft.apiKey ? `${draft.apiKey.slice(0, 4)}••••` : existing?.apiKeyPreview ?? null,
+      capabilityTags: draft.capabilityTags,
+      priority: draft.priority,
+      monthlyBudgetUsd: draft.monthlyBudgetUsd,
+      windowTokenLimit: draft.windowTokenLimit,
+      enabled: draft.enabled,
+      sessionUsedPercent: existing?.sessionUsedPercent ?? 0,
+      weeklyUsedPercent: existing?.weeklyUsedPercent ?? 0,
+      remainingPercent: existing?.remainingPercent ?? 100,
+      sessionResetAt: existing?.sessionResetAt ?? null,
+      weeklyResetAt: existing?.weeklyResetAt ?? null,
+      inputTokens: existing?.inputTokens ?? 0,
+      outputTokens: existing?.outputTokens ?? 0,
+      cachedTokens: existing?.cachedTokens ?? 0,
+      estimatedCostUsd: existing?.estimatedCostUsd ?? 0,
+      modelQuotas: existing?.modelQuotas ?? [],
+      healthStatus: existing?.healthStatus ?? 'healthy',
+      lastSyncedAt: existing?.lastSyncedAt ?? ts,
+      lastError: null,
+      createdAt: existing?.createdAt ?? ts,
+      updatedAt: ts,
+    }
+    browserAgentAccounts = [saved, ...browserAgentAccounts.filter((item) => item.id !== id)]
+    return saved
+  },
+  async deleteAgentAccount(accountId: string): Promise<void> {
+    if (isTauri) return invoke('delete_agent_account', { accountId })
+    browserAgentAccounts = browserAgentAccounts.filter((item) => item.id !== accountId)
+  },
+  async getAgentUsageSummary(): Promise<AgentUsageSummary> {
+    return isTauri ? invoke('get_agent_usage_summary') : buildBrowserAgentUsageSummary()
+  },
+  async refreshAgentAccountUsage(accountId: string): Promise<AgentAccountConfig> {
+    if (isTauri) return invoke('refresh_agent_account_usage', { accountId })
+    const ts = Math.floor(Date.now() / 1000)
+    const found = browserAgentAccounts.find((item) => item.id === accountId)
+    if (!found) throw new Error('Agent 账号不存在')
+    const updated = { ...found, lastSyncedAt: ts, updatedAt: ts }
+    browserAgentAccounts = browserAgentAccounts.map((item) => (item.id === accountId ? updated : item))
+    return updated
+  },
+  async refreshAllAgentUsage(): Promise<AgentUsageSummary> {
+    if (isTauri) return invoke('refresh_all_agent_usage')
+    const ts = Math.floor(Date.now() / 1000)
+    browserAgentAccounts = browserAgentAccounts.map((item) => ({ ...item, lastSyncedAt: ts, updatedAt: ts }))
+    return buildBrowserAgentUsageSummary()
+  },
+  async routeAgentAccount(request: AgentRouteRequest): Promise<AgentRouteDecision> {
+    if (isTauri) return invoke('route_agent_account', { request })
+    const enabled = browserAgentAccounts.filter((a) => a.enabled)
+    if (request.routingMode === 'manual' && request.preferredAccountId) {
+      const picked = enabled.find((a) => a.id === request.preferredAccountId)
+      if (!picked) throw new Error('手动指定的账号不可用')
+      return { account: picked, routingMode: 'manual', score: picked.remainingPercent, reason: `手动指定账号「${picked.name}」（剩余 ${picked.remainingPercent}%）` }
+    }
+    const candidates = enabled.filter((a) => !request.preferredVendor || a.vendor === request.preferredVendor)
+    const picked = [...candidates].sort((a, b) => (b.remainingPercent + b.priority * 0.15) - (a.remainingPercent + a.priority * 0.15))[0]
+    if (!picked) throw new Error('无可用 Agent 账号')
+    return { account: picked, routingMode: 'auto_quota', score: picked.remainingPercent, reason: `按剩余额度自动路由至「${picked.name}」（剩余 ${picked.remainingPercent}%）` }
+  },
+  async listAgentDialogues(limit = 20): Promise<AgentDialogueSession[]> {
+    return isTauri ? invoke('list_agent_dialogues', { limit }) : browserAgentDialogues.slice(0, limit)
+  },
+  async runAgentDialogue(request: AgentDialogueRequest): Promise<AgentDialogueSession> {
+    if (isTauri) return invoke('run_agent_dialogue', { request })
+    const ts = Math.floor(Date.now() / 1000)
+    const agyDecision = await this.routeAgentAccount({ preferredVendor: 'antigravity', preferredAccountId: request.antigravityAccountId ?? null, routingMode: request.antigravityAccountId ? 'manual' : request.routingMode })
+    const codexDecision = await this.routeAgentAccount({ preferredVendor: 'codex', preferredAccountId: request.codexAccountId ?? null, routingMode: request.codexAccountId ? 'manual' : request.routingMode })
+    const turns = [
+      { id: crypto.randomUUID(), round: 1, speakerRole: request.mode === 'peer_dialogue' ? 'antigravity' : 'master', vendor: 'antigravity', accountId: agyDecision.account.id, accountName: agyDecision.account.name, model: agyDecision.account.model, routingReason: agyDecision.reason, taskTitle: 'Antigravity 方案规划', prompt: request.goal, response: `Antigravity (${agyDecision.account.name}) 已分析目标并输出方案，交由 Codex 细化实现。`, inputTokens: 480, outputTokens: 210, estimatedCostUsd: 0.0027, latencyMs: 410, ok: true, error: null, createdAt: ts },
+      { id: crypto.randomUUID(), round: 1, speakerRole: request.mode === 'peer_dialogue' ? 'codex' : 'subagent', vendor: 'codex', accountId: codexDecision.account.id, accountName: codexDecision.account.name, model: codexDecision.account.model, routingReason: codexDecision.reason, taskTitle: 'Codex 评审与实现', prompt: request.goal, response: `Codex (${codexDecision.account.name}) 已完成评审并输出可执行脚本。`, inputTokens: 560, outputTokens: 280, estimatedCostUsd: 0.0049, latencyMs: 530, ok: true, error: null, createdAt: ts + 1 },
+    ]
+    const session: AgentDialogueSession = {
+      id: crypto.randomUUID(),
+      title: request.title?.trim() || request.goal.slice(0, 32),
+      mode: request.mode,
+      routingMode: request.routingMode,
+      masterAccountId: request.masterAccountId ?? agyDecision.account.id,
+      codexAccountId: codexDecision.account.id,
+      antigravityAccountId: agyDecision.account.id,
+      projectId: request.projectId ?? null,
+      goal: request.goal,
+      status: 'completed',
+      turns,
+      finalSummary: `${agyDecision.account.name} 与 ${codexDecision.account.name} 已完成协同闭环。`,
+      totalTokens: 1530,
+      totalCostUsd: 0.0076,
+      createdAt: ts,
+      finishedAt: ts + 2,
+    }
+    browserAgentDialogues = [session, ...browserAgentDialogues]
+    return session
   },
 }

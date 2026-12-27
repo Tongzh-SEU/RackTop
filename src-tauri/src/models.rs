@@ -614,6 +614,297 @@ impl Default for AppSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentModelQuota {
+    pub model: String,
+    pub remaining_fraction: f64,
+    pub used_percent: f64,
+    #[serde(default)]
+    pub reset_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAccountConfig {
+    pub id: String,
+    pub name: String,
+    pub vendor: String, // "codex" | "antigravity"
+    #[serde(default = "default_agent_auth_mode")]
+    pub auth_mode: String, // "api_key" | "oauth_profile" | "local_cli"
+    #[serde(default = "default_agent_protocol")]
+    pub protocol: String, // "openai_compatible" | "anthropic" | "gemini"
+    pub base_url: String,
+    pub model: String,
+    #[serde(default = "default_agent_usage_source")]
+    pub usage_source: String, // "local_session_dir" | "usage_api" | "metered_only"
+    #[serde(default)]
+    pub session_dir: Option<String>,
+    #[serde(default)]
+    pub usage_api_url: Option<String>,
+    #[serde(default)]
+    pub api_key_env_var: Option<String>,
+    #[serde(default)]
+    pub has_api_key: bool,
+    #[serde(default)]
+    pub api_key_preview: Option<String>,
+    #[serde(default)]
+    pub capability_tags: Vec<String>,
+    #[serde(default = "default_agent_priority")]
+    pub priority: i32,
+    #[serde(default)]
+    pub monthly_budget_usd: f64,
+    #[serde(default)]
+    pub window_token_limit: u64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub session_used_percent: f64,
+    #[serde(default)]
+    pub weekly_used_percent: f64,
+    #[serde(default = "default_remaining_percent")]
+    pub remaining_percent: f64,
+    #[serde(default)]
+    pub session_reset_at: Option<i64>,
+    #[serde(default)]
+    pub weekly_reset_at: Option<i64>,
+    #[serde(default)]
+    pub input_tokens: u64,
+    #[serde(default)]
+    pub output_tokens: u64,
+    #[serde(default)]
+    pub cached_tokens: u64,
+    #[serde(default)]
+    pub estimated_cost_usd: f64,
+    #[serde(default)]
+    pub model_quotas: Vec<AgentModelQuota>,
+    #[serde(default = "default_agent_health")]
+    pub health_status: String,
+    #[serde(default)]
+    pub last_synced_at: Option<i64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_agent_auth_mode() -> String {
+    "api_key".into()
+}
+fn default_agent_protocol() -> String {
+    "openai_compatible".into()
+}
+fn default_agent_usage_source() -> String {
+    "metered_only".into()
+}
+fn default_agent_priority() -> i32 {
+    100
+}
+fn default_remaining_percent() -> f64 {
+    100.0
+}
+fn default_agent_health() -> String {
+    "healthy".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAccountDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    pub vendor: String,
+    #[serde(default = "default_agent_auth_mode")]
+    pub auth_mode: String,
+    #[serde(default = "default_agent_protocol")]
+    pub protocol: String,
+    pub base_url: String,
+    pub model: String,
+    #[serde(default = "default_agent_usage_source")]
+    pub usage_source: String,
+    #[serde(default)]
+    pub session_dir: Option<String>,
+    #[serde(default)]
+    pub usage_api_url: Option<String>,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub clear_api_key: bool,
+    #[serde(default)]
+    pub api_key_env_var: Option<String>,
+    #[serde(default)]
+    pub capability_tags: Vec<String>,
+    #[serde(default = "default_agent_priority")]
+    pub priority: i32,
+    #[serde(default)]
+    pub monthly_budget_usd: f64,
+    #[serde(default)]
+    pub window_token_limit: u64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentVendorUsageSummary {
+    pub vendor: String,
+    pub account_count: usize,
+    pub enabled_count: usize,
+    pub healthy_count: usize,
+    pub avg_remaining_percent: f64,
+    pub max_remaining_percent: f64,
+    pub total_input_tokens: u64,
+    pub total_output_tokens: u64,
+    pub total_cached_tokens: u64,
+    pub total_cost_usd: f64,
+    #[serde(default)]
+    pub recommended_account_id: Option<String>,
+    #[serde(default)]
+    pub recommended_account_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentUsageSummary {
+    pub generated_at: i64,
+    pub vendors: Vec<AgentVendorUsageSummary>,
+    pub accounts: Vec<AgentAccountConfig>,
+    pub total_tokens: u64,
+    pub total_cost_usd: f64,
+    #[serde(default)]
+    pub best_codex_account_id: Option<String>,
+    #[serde(default)]
+    pub best_antigravity_account_id: Option<String>,
+    #[serde(default)]
+    pub best_overall_account_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRouteRequest {
+    #[serde(default)]
+    pub preferred_vendor: Option<String>,
+    #[serde(default)]
+    pub preferred_account_id: Option<String>,
+    #[serde(default = "default_routing_mode")]
+    pub routing_mode: String,
+    #[serde(default)]
+    pub task_role: Option<String>,
+    #[serde(default)]
+    pub min_remaining_percent: Option<f64>,
+}
+
+fn default_routing_mode() -> String {
+    "auto_quota".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRouteDecision {
+    pub account: AgentAccountConfig,
+    pub routing_mode: String,
+    pub score: f64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSubtaskSpec {
+    pub title: String,
+    #[serde(default = "default_auto_vendor")]
+    pub target_vendor: String,
+    #[serde(default)]
+    pub account_id: Option<String>,
+    pub instruction: String,
+}
+
+fn default_auto_vendor() -> String {
+    "auto".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDialogueTurn {
+    pub id: String,
+    pub round: u32,
+    pub speaker_role: String,
+    pub vendor: String,
+    pub account_id: String,
+    pub account_name: String,
+    pub model: String,
+    pub routing_reason: String,
+    pub task_title: String,
+    pub prompt: String,
+    pub response: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub estimated_cost_usd: f64,
+    pub latency_ms: u64,
+    pub ok: bool,
+    #[serde(default)]
+    pub error: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDialogueSession {
+    pub id: String,
+    pub title: String,
+    pub mode: String,
+    pub routing_mode: String,
+    #[serde(default)]
+    pub master_account_id: Option<String>,
+    #[serde(default)]
+    pub codex_account_id: Option<String>,
+    #[serde(default)]
+    pub antigravity_account_id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    pub goal: String,
+    pub status: String,
+    #[serde(default)]
+    pub turns: Vec<AgentDialogueTurn>,
+    #[serde(default)]
+    pub final_summary: Option<String>,
+    pub total_tokens: u64,
+    pub total_cost_usd: f64,
+    pub created_at: i64,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentDialogueRequest {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default = "default_dialogue_mode")]
+    pub mode: String,
+    #[serde(default = "default_routing_mode")]
+    pub routing_mode: String,
+    #[serde(default)]
+    pub master_account_id: Option<String>,
+    #[serde(default)]
+    pub codex_account_id: Option<String>,
+    #[serde(default)]
+    pub antigravity_account_id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    pub goal: String,
+    #[serde(default = "default_dialogue_rounds")]
+    pub rounds: u32,
+    #[serde(default)]
+    pub subtasks: Vec<AgentSubtaskSpec>,
+}
+
+fn default_dialogue_mode() -> String {
+    "master_delegate".into()
+}
+fn default_dialogue_rounds() -> u32 {
+    2
+}
+
 #[cfg(test)]
 mod tests {
     use super::AppSettings;

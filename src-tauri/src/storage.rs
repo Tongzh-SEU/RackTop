@@ -1744,6 +1744,7 @@ impl Database {
                 .map_err(|error| error.to_string())?;
         }
         migrate_projects_to_detached_sources(&mut connection)?;
+        crate::storage_agent_hub::init_schema(&connection)?;
         connection
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS local_usage_minutes (
@@ -4160,6 +4161,21 @@ impl Database {
             .execute("DELETE FROM projects WHERE id=?1", [project_id])
             .map_err(|error| error.to_string())?;
         Ok(())
+    }
+
+    pub(crate) fn with_connection<T, F>(&self, operation: F) -> Result<T, String>
+    where
+        F: FnOnce(&Connection) -> Result<T, String>,
+    {
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        operation(&connection)
+    }
+
+    pub fn data_dir(&self) -> PathBuf {
+        self.path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
     }
 }
 
