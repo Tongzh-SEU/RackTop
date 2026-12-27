@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { AlertCircle, ArrowRight, Box, CheckCircle2, Database, FolderGit2, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Server as ServerIcon, Trash2, TriangleAlert, X } from 'lucide-react'
-import type { Project, ProjectKind, ProjectSyncProgress, Server } from '../types/models'
+import { AlertCircle, ArrowRight, Box, CheckCircle2, Cpu, Database, FolderGit2, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Server as ServerIcon, Trash2, TriangleAlert, X } from 'lucide-react'
+import type { Project, ProjectGpuAllocation, ProjectKind, ProjectSyncProgress, Server } from '../types/models'
 
 export function formatProjectSize(bytes: number) {
   if (!bytes) return '尚未统计'
@@ -56,6 +56,8 @@ type ProjectGridProps = {
   items: Project[]
   allProjects: Project[]
   servers: Server[]
+  gpuAllocations?: ProjectGpuAllocation[]
+  onManageGpuAllocations?: (project: Project) => void
   busyTargets: Set<string>
   syncProgress: ProjectSyncProgress[]
   preparingProjectIds: Set<string>
@@ -68,7 +70,7 @@ type ProjectGridProps = {
   onSyncAll: (project: Project) => void
 }
 
-function ProjectGrid({ items, allProjects, servers, busyTargets, syncProgress, preparingProjectIds, onEdit, onLaunch, onDelete, onInspect, onSync, onCancel, onSyncAll }: ProjectGridProps) {
+function ProjectGrid({ items, allProjects, servers, gpuAllocations = [], onManageGpuAllocations, busyTargets, syncProgress, preparingProjectIds, onEdit, onLaunch, onDelete, onInspect, onSync, onCancel, onSyncAll }: ProjectGridProps) {
   const gridRef = useRef<HTMLDivElement>(null)
   const [inspectingProjectIds, setInspectingProjectIds] = useState<Set<string>>(new Set())
   useLayoutEffect(() => {
@@ -138,6 +140,27 @@ function ProjectGrid({ items, allProjects, servers, busyTargets, syncProgress, p
             const relationState = presence?.missing ? `缺 ${presence.missing}` : presence?.unknown ? '待检测' : ''
             return <em key={item.id} className={presence?.missing ? 'is-missing' : presence?.unknown ? 'is-unknown' : ''}>{project.kind === 'project' ? <ProjectKindIcon kind={item.kind} size={11} /> : <FolderGit2 size={11} />}<span title={item.name}>{item.name}</span>{relationState && <small>{relationState}</small>}</em>
           })}</div>}
+          {project.kind === 'project' && (gpuAllocations.some((alloc) => alloc.projectId === project.id && alloc.status === 'active') || onManageGpuAllocations) && (
+            <div className="project-card__allocations">
+              {gpuAllocations
+                .filter((alloc) => alloc.projectId === project.id && alloc.status === 'active')
+                .map((alloc) => {
+                  const srv = servers.find((item) => item.id === alloc.serverId)
+                  return (
+                    <span className="project-alloc-pill" key={alloc.id} title={alloc.note ?? undefined}>
+                      <Cpu size={10} />
+                      {srv?.name ?? alloc.serverId} · GPU {alloc.gpuIndex}
+                      <small>{alloc.mode === 'exclusive' ? '独占' : '共享'}</small>
+                    </span>
+                  )
+                })}
+              {onManageGpuAllocations && (
+                <button type="button" className="project-alloc-manage" onClick={() => onManageGpuAllocations(project)}>
+                  <Cpu size={11} />分配显卡
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div className="project-card__tools">{(syncableTargets.length > 0 || projectBusy) && <button className="button button--primary button--small" disabled={projectBusy || inspecting || !source || !project.sourceExists} title="同步所有可执行的待更新目标" onClick={() => onSyncAll(project)}>{projectBusy && <RefreshCw className="spin" size={13} />}{preparing ? '准备同步' : projectBusy ? '同步中' : `批量同步 (${syncableTargets.length})`}</button>}{project.kind === 'project' && onLaunch && <button className="icon-button project-launch" disabled={projectBusy || !source} onClick={() => onLaunch(project)} aria-label={`启动 ${project.name}`} title="启动任务"><Play size={14} /></button>}<button className="icon-button" disabled={projectBusy} onClick={() => onEdit(project)} aria-label={`编辑 ${project.name}`} title="编辑"><Pencil size={14} /></button><button className="icon-button project-delete" disabled={projectBusy} onClick={() => onDelete(project)} aria-label={`删除 ${project.name}`} title="移除配置"><Trash2 size={14} /></button></div>
       </header>

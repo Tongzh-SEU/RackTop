@@ -501,3 +501,299 @@ export interface ManagedRunRemoteStatus {
   status: 'running' | 'exited' | 'unknown'
   exitCode?: number | null
 }
+
+// Feature 1: Agent / MCP API
+export interface AgentApiConfig {
+  enabled: boolean
+  bindHost: string
+  port: number
+  requireAuth: boolean
+  allowWriteTools: boolean
+  authToken: string
+}
+
+export interface AgentApiStatus {
+  running: boolean
+  url?: string | null
+  mcpHttpUrl?: string | null
+  bindHost: string
+  port: number
+  requireAuth: boolean
+  allowWriteTools: boolean
+  authToken?: string | null
+  toolCount: number
+  dataDir: string
+  mcpStdioCommand: string
+  lastError?: string | null
+}
+
+export interface AgentToolDefinition {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+  mutating: boolean
+  category: string
+}
+
+// Feature 2: Project GPU Allocation
+export type GpuAllocationMode = 'exclusive' | 'shared'
+export type GpuAllocationStatus = 'active' | 'paused' | 'released'
+
+export interface ProjectGpuAllocation {
+  id: string
+  projectId: string
+  serverId: string
+  gpuIndex: number
+  gpuUuid?: string | null
+  gpuName?: string | null
+  mode: GpuAllocationMode
+  status: GpuAllocationStatus
+  priority: number
+  assignedBy: string
+  note?: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ProjectGpuAllocationDraft {
+  id?: string
+  projectId: string
+  serverId: string
+  gpuIndex: number
+  gpuUuid?: string | null
+  gpuName?: string | null
+  mode: GpuAllocationMode
+  status?: GpuAllocationStatus
+  priority?: number
+  assignedBy?: string
+  note?: string | null
+  forceReassign?: boolean
+}
+
+export interface GpuAllocationConflict {
+  serverId: string
+  gpuIndex: number
+  existingAllocationId: string
+  existingProjectId: string
+  existingProjectName?: string | null
+  mode: string
+  reason: string
+}
+
+// Feature 3: Automated Experiment Script Scanning & Runner
+export type ExperimentScanSourceType = 'local_dir' | 'remote_ssh'
+export type ExperimentExecutionTarget = 'ssh' | 'local_sandbox'
+export type ExperimentJobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'paused' | 'cancelled' | 'needs_ai'
+
+export interface ExperimentScanSource {
+  id: string
+  name: string
+  projectId?: string | null
+  sourceType: ExperimentScanSourceType
+  serverId?: string | null
+  path: string
+  pattern: string
+  executionTarget: ExperimentExecutionTarget
+  defaultGpuCount: number
+  useProjectAllocations: boolean
+  aiOnFailure: boolean
+  enabled: boolean
+  lastScannedAt?: number | null
+  lastError?: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ExperimentScanSourceDraft {
+  id?: string
+  name: string
+  projectId?: string | null
+  sourceType: ExperimentScanSourceType
+  serverId?: string | null
+  path: string
+  pattern: string
+  executionTarget: ExperimentExecutionTarget
+  defaultGpuCount: number
+  useProjectAllocations: boolean
+  aiOnFailure: boolean
+  enabled: boolean
+}
+
+export interface ExperimentJob {
+  id: string
+  projectId?: string | null
+  sourceId?: string | null
+  sourceKey?: string | null
+  name: string
+  scriptPath?: string | null
+  workingDirectory: string
+  command: string
+  env: Record<string, string>
+  executionTarget: ExperimentExecutionTarget
+  serverId?: string | null
+  gpuIndices: number[]
+  gpuCount: number
+  useProjectAllocations: boolean
+  priority: number
+  dependsOn: string[]
+  status: ExperimentJobStatus
+  retryCount: number
+  maxRetries: number
+  aiOnFailure: boolean
+  aiProviderId?: string | null
+  aiDiagnosis?: string | null
+  aiTaskId?: string | null
+  runId?: string | null
+  pid?: number | null
+  logPath?: string | null
+  lastLogExcerpt?: string | null
+  exitCode?: number | null
+  errorMessage?: string | null
+  createdAt: number
+  updatedAt: number
+  startedAt?: number | null
+  finishedAt?: number | null
+}
+
+export interface ExperimentJobDraft {
+  id?: string
+  projectId?: string | null
+  sourceId?: string | null
+  sourceKey?: string | null
+  name: string
+  scriptPath?: string | null
+  workingDirectory: string
+  command: string
+  env?: Record<string, string>
+  executionTarget: ExperimentExecutionTarget
+  serverId?: string | null
+  gpuIndices?: number[]
+  gpuCount: number
+  useProjectAllocations: boolean
+  priority?: number
+  dependsOn?: string[]
+  status?: ExperimentJobStatus
+  maxRetries?: number
+  aiOnFailure?: boolean
+  aiProviderId?: string | null
+}
+
+export interface ExperimentRunnerConfig {
+  enabled: boolean
+  pollIntervalSeconds: number
+  scanIntervalSeconds: number
+  maxConcurrentRuns: number
+  autoEscalateToAi: boolean
+  defaultAiProviderId?: string | null
+}
+
+export interface ExperimentScanResult {
+  sourceId: string
+  discoveredCount: number
+  createdCount: number
+  skippedExistingCount: number
+  jobs: ExperimentJob[]
+  errors: string[]
+}
+
+export interface ExperimentTickReport {
+  scannedSources: number
+  newlyDiscovered: number
+  completedJobs: string[]
+  failedJobs: string[]
+  retriedJobs: string[]
+  aiEscalatedJobs: string[]
+  startedJobs: string[]
+  blockedJobs: string[]
+  errors: string[]
+}
+
+// Feature 4: AI Provider Management & Task Dispatch
+export type AiProviderProtocol = 'openai_compatible' | 'anthropic' | 'gemini'
+
+export interface AiProviderConfig {
+  id: string
+  name: string
+  protocol: AiProviderProtocol
+  baseUrl: string
+  model: string
+  apiKeyEnvVar?: string | null
+  hasApiKey: boolean
+  apiKeyPreview?: string | null
+  temperature: number
+  maxTokens: number
+  timeoutSeconds: number
+  systemPrompt?: string | null
+  isDefault: boolean
+  enabled: boolean
+  allowToolExecution: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface AiProviderDraft {
+  id?: string
+  name: string
+  protocol: AiProviderProtocol
+  baseUrl: string
+  model: string
+  apiKey?: string | null
+  clearApiKey?: boolean
+  apiKeyEnvVar?: string | null
+  temperature?: number
+  maxTokens?: number
+  timeoutSeconds?: number
+  systemPrompt?: string | null
+  isDefault?: boolean
+  enabled?: boolean
+  allowToolExecution?: boolean
+}
+
+export interface AiProviderTestResult {
+  ok: boolean
+  providerId: string
+  model: string
+  latencyMs: number
+  replyPreview?: string | null
+  error?: string | null
+}
+
+export interface AiToolCallRecord {
+  id: string
+  toolName: string
+  arguments: Record<string, unknown>
+  result: unknown
+  ok: boolean
+  executed: boolean
+  durationMs: number
+}
+
+export interface AiTaskRecord {
+  id: string
+  providerId: string
+  providerName: string
+  model: string
+  trigger: string
+  executionMode: 'execute' | 'plan_only' | string
+  prompt: string
+  contextSummary?: string | null
+  projectId?: string | null
+  experimentId?: string | null
+  status: 'running' | 'completed' | 'failed' | string
+  responseText?: string | null
+  toolCalls: AiToolCallRecord[]
+  error?: string | null
+  createdAt: number
+  finishedAt?: number | null
+}
+
+export interface AiDispatchRequest {
+  providerId?: string | null
+  prompt: string
+  trigger?: string
+  executionMode?: 'execute' | 'plan_only'
+  projectId?: string | null
+  experimentId?: string | null
+  maxToolRounds?: number
+}
+

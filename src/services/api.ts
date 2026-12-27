@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { aggregateTelemetryPreview } from '../utils/telemetryPreview'
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
-import type { AppSettings, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation, InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult, ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck, ProjectSyncProgress, ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult, Server, ServerConfigExport, ServerConfigImportPreview, ServerConfigImportResult, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution } from '../types/models'
+import type { AgentApiConfig, AgentApiStatus, AgentToolDefinition, AiDispatchRequest, AiProviderConfig, AiProviderDraft, AiProviderTestResult, AiTaskRecord, AppSettings, ExperimentJob, ExperimentJobDraft, ExperimentRunnerConfig, ExperimentScanResult, ExperimentScanSource, ExperimentScanSourceDraft, ExperimentTickReport, GpuAllocationConflict, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation, InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult, ManagedRunRemoteStatus, Project, ProjectDraft, ProjectGpuAllocation, ProjectGpuAllocationDraft, ProjectPathCheck, ProjectSyncProgress, ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult, Server, ServerConfigExport, ServerConfigImportPreview, ServerConfigImportResult, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution } from '../types/models'
 import { clampPercent, gpuMemoryPercent, hasOtherUserGpuWorkload } from '../utils/gpu'
 import { normalizeIdleFilters } from '../utils/idleFilters'
 import { RACKTOP_MANAGED_IDENTITY_PATH } from '../utils/sshSetup'
@@ -298,6 +298,251 @@ let browserProjects: Project[] = [
   },
 ]
 const browserProjectSyncProgress: ProjectSyncProgress[] = [{ projectId: 'demo-project-waterflower', targetServerId: 'demo-h100', transferredBytes: 31 * 1024, resumedBytes: 12 * 1024, totalBytes: 48 * 1024, startedAt: now - 12, state: 'transferring' }]
+let browserAgentApiConfig: AgentApiConfig = {
+  enabled: true,
+  bindHost: '127.0.0.1',
+  port: 17820,
+  requireAuth: true,
+  allowWriteTools: true,
+  authToken: 'rtk_demo_sandbox_token_preview',
+}
+let browserGpuAllocations: ProjectGpuAllocation[] = [
+  {
+    id: 'demo-alloc-1',
+    projectId: 'demo-project-training',
+    serverId: 'demo-233',
+    gpuIndex: 0,
+    gpuUuid: 'GPU-9e1c',
+    gpuName: 'NVIDIA GeForce RTX 4090 D',
+    mode: 'exclusive',
+    status: 'active',
+    priority: 120,
+    assignedBy: 'user',
+    note: 'Llama-3 8B 主训练卡',
+    createdAt: now - 7_200,
+    updatedAt: now - 600,
+  },
+  {
+    id: 'demo-alloc-2',
+    projectId: 'demo-project-training',
+    serverId: 'demo-132',
+    gpuIndex: 2,
+    gpuUuid: 'GPU-86d3',
+    gpuName: 'NVIDIA A100-PCIE-40GB',
+    mode: 'exclusive',
+    status: 'active',
+    priority: 100,
+    assignedBy: 'agent:mcp',
+    note: '自动评估与消融实验',
+    createdAt: now - 3_600,
+    updatedAt: now - 300,
+  },
+  {
+    id: 'demo-alloc-3',
+    projectId: 'demo-project-waterflower',
+    serverId: 'demo-233',
+    gpuIndex: 1,
+    gpuUuid: 'GPU-d3f2',
+    gpuName: 'NVIDIA GeForce RTX 4090 D',
+    mode: 'shared',
+    status: 'active',
+    priority: 80,
+    assignedBy: 'ai:DeepSeek-R1',
+    note: '轻量实验队列复用卡',
+    createdAt: now - 1_800,
+    updatedAt: now - 120,
+  },
+]
+let browserRunnerConfig: ExperimentRunnerConfig = {
+  enabled: true,
+  pollIntervalSeconds: 8,
+  scanIntervalSeconds: 15,
+  maxConcurrentRuns: 2,
+  autoEscalateToAi: true,
+  defaultAiProviderId: 'demo-ai-deepseek',
+}
+let browserScanSources: ExperimentScanSource[] = [
+  {
+    id: 'demo-source-1',
+    name: 'Llama 微调实验脚本库',
+    projectId: 'demo-project-training',
+    sourceType: 'remote_ssh',
+    serverId: 'demo-132',
+    path: '~/projects/llama-finetune/experiments',
+    pattern: 'racktop-experiments.json,exp_*.sh,run_*.sh',
+    executionTarget: 'ssh',
+    defaultGpuCount: 1,
+    useProjectAllocations: true,
+    aiOnFailure: true,
+    enabled: true,
+    lastScannedAt: now - 45,
+    lastError: null,
+    createdAt: now - 14_400,
+    updatedAt: now - 45,
+  },
+]
+let browserExperimentJobs: ExperimentJob[] = [
+  {
+    id: 'demo-exp-1',
+    projectId: 'demo-project-training',
+    sourceId: 'demo-source-1',
+    sourceKey: 'exp_01_baseline.sh',
+    name: 'Baseline LoRA r=16',
+    scriptPath: '~/projects/llama-finetune/experiments/exp_01_baseline.sh',
+    workingDirectory: '~/projects/llama-finetune',
+    command: 'sh experiments/exp_01_baseline.sh',
+    env: {},
+    executionTarget: 'ssh',
+    serverId: 'demo-233',
+    gpuIndices: [0],
+    gpuCount: 1,
+    useProjectAllocations: true,
+    priority: 120,
+    dependsOn: [],
+    status: 'running',
+    retryCount: 0,
+    maxRetries: 1,
+    aiOnFailure: true,
+    aiProviderId: 'demo-ai-deepseek',
+    aiDiagnosis: null,
+    aiTaskId: null,
+    runId: 'exp-demo-01',
+    pid: 42861,
+    logPath: '~/.racktop/runs/exp-demo-01/output.log',
+    lastLogExcerpt: 'epoch 2/3 | step 1840 | loss 0.8421 | throughput 42.3 tok/s',
+    exitCode: null,
+    errorMessage: null,
+    createdAt: now - 5_400,
+    updatedAt: now - 20,
+    startedAt: now - 5_100,
+    finishedAt: null,
+  },
+  {
+    id: 'demo-exp-2',
+    projectId: 'demo-project-training',
+    sourceId: 'demo-source-1',
+    sourceKey: 'exp_02_lr_sweep.sh',
+    name: 'LR Sweep 2e-4 (待接力)',
+    scriptPath: '~/projects/llama-finetune/experiments/exp_02_lr_sweep.sh',
+    workingDirectory: '~/projects/llama-finetune',
+    command: 'sh experiments/exp_02_lr_sweep.sh',
+    env: {},
+    executionTarget: 'ssh',
+    serverId: 'demo-132',
+    gpuIndices: [2],
+    gpuCount: 1,
+    useProjectAllocations: true,
+    priority: 100,
+    dependsOn: ['exp_01_baseline.sh'],
+    status: 'queued',
+    retryCount: 0,
+    maxRetries: 1,
+    aiOnFailure: true,
+    aiProviderId: 'demo-ai-deepseek',
+    aiDiagnosis: null,
+    aiTaskId: null,
+    runId: null,
+    pid: null,
+    logPath: null,
+    lastLogExcerpt: null,
+    exitCode: null,
+    errorMessage: null,
+    createdAt: now - 4_800,
+    updatedAt: now - 4_800,
+    startedAt: null,
+    finishedAt: null,
+  },
+  {
+    id: 'demo-exp-3',
+    projectId: 'demo-project-training',
+    sourceId: 'demo-source-1',
+    sourceKey: 'exp_03_batch64_oom.sh',
+    name: 'Batch=64 全量微调 (已唤起 AI)',
+    scriptPath: '~/projects/llama-finetune/experiments/exp_03_batch64_oom.sh',
+    workingDirectory: '~/projects/llama-finetune',
+    command: 'python train.py --batch-size 64 --bf16',
+    env: {},
+    executionTarget: 'ssh',
+    serverId: 'demo-233',
+    gpuIndices: [1],
+    gpuCount: 1,
+    useProjectAllocations: true,
+    priority: 90,
+    dependsOn: [],
+    status: 'needs_ai',
+    retryCount: 1,
+    maxRetries: 1,
+    aiOnFailure: true,
+    aiProviderId: 'demo-ai-deepseek',
+    aiDiagnosis: '日志显示 CUDA out of memory（24GB 4090D 显存不足以容纳 batch=64）。建议改用已分配的 A100-40GB（demo-132 · GPU 2）或将 batch_size 降至 16 并开启 gradient_accumulation_steps=4。',
+    aiTaskId: 'demo-ai-task-1',
+    runId: 'exp-demo-03',
+    pid: null,
+    logPath: '~/.racktop/runs/exp-demo-03/output.log',
+    lastLogExcerpt: 'torch.cuda.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.40 GiB (GPU 1; 23.99 GiB total capacity)',
+    exitCode: 1,
+    errorMessage: '实验退出码非零（exit_code=1）',
+    createdAt: now - 2_400,
+    updatedAt: now - 300,
+    startedAt: now - 2_100,
+    finishedAt: now - 320,
+  },
+]
+let browserAiProviders: AiProviderConfig[] = [
+  {
+    id: 'demo-ai-deepseek',
+    name: 'DeepSeek-R1 / Chat',
+    protocol: 'openai_compatible',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    apiKeyEnvVar: 'DEEPSEEK_API_KEY',
+    hasApiKey: true,
+    apiKeyPreview: 'sk-d••••9f2a',
+    temperature: 0.2,
+    maxTokens: 2048,
+    timeoutSeconds: 60,
+    systemPrompt: null,
+    isDefault: true,
+    enabled: true,
+    allowToolExecution: true,
+    createdAt: now - 86_400,
+    updatedAt: now - 3_600,
+  },
+]
+let browserAiTasks: AiTaskRecord[] = [
+  {
+    id: 'demo-ai-task-1',
+    providerId: 'demo-ai-deepseek',
+    providerName: 'DeepSeek-R1 / Chat',
+    model: 'deepseek-chat',
+    trigger: 'experiment_failure',
+    executionMode: 'execute',
+    prompt: '诊断实验 exp_03_batch64_oom.sh 失败原因并检查可用高显存 GPU',
+    contextSummary: null,
+    projectId: 'demo-project-training',
+    experimentId: 'demo-exp-3',
+    status: 'completed',
+    responseText: '已读取实验日志并检查空闲算力：原卡 4090D (24GB) 发生 OOM；检测到项目已分配 a100-server-132 的 GPU 2（40GB 显存空闲），建议迁移至该卡或降低 batch_size。',
+    toolCalls: [
+      { id: 'tc-1', toolName: 'racktop_get_experiment_logs', arguments: { jobId: 'demo-exp-3' }, result: { logs: 'CUDA out of memory' }, ok: true, executed: true, durationMs: 42 },
+      { id: 'tc-2', toolName: 'racktop_list_gpu_allocations', arguments: { projectId: 'demo-project-training' }, result: [{ serverId: 'demo-132', gpuIndex: 2 }], ok: true, executed: true, durationMs: 12 },
+    ],
+    error: null,
+    createdAt: now - 315,
+    finishedAt: now - 305,
+  },
+]
+const browserDemoTools: AgentToolDefinition[] = [
+  { name: 'racktop_get_cluster_overview', description: '获取服务器、GPU、项目、显卡分配、实验队列与 AI 提供方的总览。', inputSchema: { type: 'object', properties: {} }, mutating: false, category: 'cluster' },
+  { name: 'racktop_list_idle_gpus', description: '查询所有服务器空闲显卡及项目归属标记。', inputSchema: { type: 'object', properties: { minFreeMemoryGb: { type: 'number' } } }, mutating: false, category: 'cluster' },
+  { name: 'racktop_list_gpu_allocations', description: '按项目或服务器查询精确到显卡号的显卡分配。', inputSchema: { type: 'object', properties: { projectId: { type: 'string' }, serverId: { type: 'string' } } }, mutating: false, category: 'allocations' },
+  { name: 'racktop_create_gpu_allocation', description: '将指定服务器的指定 GPU 编号分配给项目（支持独占/共享）。', inputSchema: { type: 'object', properties: { projectId: { type: 'string' }, serverId: { type: 'string' }, gpuIndex: { type: 'integer' } }, required: ['projectId', 'serverId', 'gpuIndex'] }, mutating: true, category: 'allocations' },
+  { name: 'racktop_update_gpu_allocation', description: '动态修改现有显卡分配的服务器、卡号、模式、状态或优先级。', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, mutating: true, category: 'allocations' },
+  { name: 'racktop_delete_gpu_allocation', description: '释放并删除一条项目显卡分配记录。', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, mutating: true, category: 'allocations' },
+  { name: 'racktop_scan_experiment_scripts', description: '扫描本地或远端实验目录/清单并自动入队新实验。', inputSchema: { type: 'object', properties: { sourceId: { type: 'string' } } }, mutating: true, category: 'experiments' },
+  { name: 'racktop_control_experiment_runner', description: '启停自动实验调度器或立即触发一次扫描与无缝调度。', inputSchema: { type: 'object', properties: { action: { type: 'string' } }, required: ['action'] }, mutating: true, category: 'experiments' },
+  { name: 'racktop_dispatch_ai_task', description: '调用已接入的 AI API 理解管理意图并自动执行集群/实验操作。', inputSchema: { type: 'object', properties: { prompt: { type: 'string' } }, required: ['prompt'] }, mutating: true, category: 'ai' },
+]
 const historyRequests = new Map<string, { expiresAt: number; request: Promise<HistoryPoint[]>; timer: ReturnType<typeof setTimeout> }>()
 const MAX_HISTORY_REQUESTS = 32
 const browserInteractionSummary: InteractionLogSummary = { sentBytes: 0, responseBytes: 0, storedBytes: 0, localStorageBytes: 36.3 * 1024 ** 2, failureCount: 0, servers: [] }
@@ -693,4 +938,280 @@ export const api = {
     read()
     return unlisten
   },
+
+  // Feature 1: Agent / MCP API
+  async getAgentApiConfig(): Promise<AgentApiConfig> {
+    return isTauri ? invoke('get_agent_api_config') : { ...browserAgentApiConfig }
+  },
+  async saveAgentApiConfig(config: AgentApiConfig): Promise<AgentApiStatus> {
+    if (isTauri) return invoke('save_agent_api_config', { config })
+    browserAgentApiConfig = { ...config }
+    return this.getAgentApiStatus()
+  },
+  async rotateAgentApiToken(): Promise<AgentApiStatus> {
+    if (isTauri) return invoke('rotate_agent_api_token')
+    browserAgentApiConfig = { ...browserAgentApiConfig, authToken: `rtk_${crypto.randomUUID().replace(/-/g, '')}` }
+    return this.getAgentApiStatus()
+  },
+  async getAgentApiStatus(): Promise<AgentApiStatus> {
+    if (isTauri) return invoke('get_agent_api_status')
+    const base = `http://${browserAgentApiConfig.bindHost}:${browserAgentApiConfig.port}`
+    return {
+      running: browserAgentApiConfig.enabled,
+      url: browserAgentApiConfig.enabled ? base : null,
+      mcpHttpUrl: browserAgentApiConfig.enabled ? `${base}/mcp` : null,
+      bindHost: browserAgentApiConfig.bindHost,
+      port: browserAgentApiConfig.port,
+      requireAuth: browserAgentApiConfig.requireAuth,
+      allowWriteTools: browserAgentApiConfig.allowWriteTools,
+      authToken: browserAgentApiConfig.authToken,
+      toolCount: browserDemoTools.length,
+      dataDir: '~/Library/Application Support/com.racktop.desktop',
+      mcpStdioCommand: 'racktop-mcp --data-dir ~/Library/Application\\ Support/com.racktop.desktop',
+      lastError: null,
+    }
+  },
+  async listAgentTools(): Promise<AgentToolDefinition[]> {
+    return isTauri ? invoke('list_agent_tools') : browserDemoTools
+  },
+  async invokeAgentTool(toolName: string, args: Record<string, unknown>, allowWrite = true): Promise<unknown> {
+    if (isTauri) return invoke('invoke_agent_tool', { toolName, arguments: args, allowWrite })
+    if (toolName === 'racktop_list_gpu_allocations') return browserGpuAllocations
+    if (toolName === 'racktop_list_experiments') return browserExperimentJobs
+    return { ok: true, toolName, arguments: args, previewMode: true, allocations: browserGpuAllocations.length, experiments: browserExperimentJobs.length }
+  },
+
+  // Feature 2: Project GPU Allocations
+  async listProjectGpuAllocations(projectId?: string, serverId?: string, status?: string): Promise<ProjectGpuAllocation[]> {
+    if (isTauri) return invoke('list_project_gpu_allocations', { projectId: projectId ?? null, serverId: serverId ?? null, status: status ?? null })
+    return browserGpuAllocations.filter((item) => (!projectId || item.projectId === projectId) && (!serverId || item.serverId === serverId) && (!status || item.status === status))
+  },
+  async saveProjectGpuAllocation(draft: ProjectGpuAllocationDraft): Promise<ProjectGpuAllocation> {
+    if (isTauri) return invoke('save_project_gpu_allocation', { draft })
+    const ts = Math.floor(Date.now() / 1000)
+    const id = draft.id ?? crypto.randomUUID()
+    const status = draft.status ?? 'active'
+    if (status === 'active') {
+      const conflicts = browserGpuAllocations.filter((item) => item.id !== id && item.status === 'active' && item.serverId === draft.serverId && item.gpuIndex === draft.gpuIndex && (item.projectId === draft.projectId || item.mode === 'exclusive' || draft.mode === 'exclusive'))
+      if (conflicts.length > 0) {
+        if (draft.forceReassign && conflicts.every((c) => c.projectId !== draft.projectId)) {
+          const removeIds = new Set(conflicts.map((c) => c.id))
+          browserGpuAllocations = browserGpuAllocations.filter((item) => !removeIds.has(item.id))
+        } else {
+          throw new Error(`GPU ${draft.gpuIndex} 存在分配冲突`)
+        }
+      }
+    }
+    const snap = browserSnapshotFor(draft.serverId)
+    const gpu = snap.gpus.find((item) => item.index === draft.gpuIndex)
+    const existing = browserGpuAllocations.find((item) => item.id === id)
+    const saved: ProjectGpuAllocation = {
+      id,
+      projectId: draft.projectId,
+      serverId: draft.serverId,
+      gpuIndex: draft.gpuIndex,
+      gpuUuid: draft.gpuUuid ?? gpu?.uuid ?? null,
+      gpuName: draft.gpuName ?? gpu?.name ?? null,
+      mode: draft.mode,
+      status,
+      priority: draft.priority ?? 100,
+      assignedBy: draft.assignedBy ?? 'user',
+      note: draft.note ?? null,
+      createdAt: existing?.createdAt ?? ts,
+      updatedAt: ts,
+    }
+    browserGpuAllocations = [saved, ...browserGpuAllocations.filter((item) => item.id !== id)]
+    return saved
+  },
+  async deleteProjectGpuAllocation(allocationId: string): Promise<void> {
+    if (isTauri) return invoke('delete_project_gpu_allocation', { allocationId })
+    browserGpuAllocations = browserGpuAllocations.filter((item) => item.id !== allocationId)
+  },
+  async checkGpuAllocationConflicts(serverId: string, gpuIndex: number, mode: string, excludeAllocationId?: string, targetProjectId?: string): Promise<GpuAllocationConflict[]> {
+    if (isTauri) return invoke('check_gpu_allocation_conflicts', { serverId, gpuIndex, mode, excludeAllocationId: excludeAllocationId ?? null, targetProjectId: targetProjectId ?? null })
+    return browserGpuAllocations
+      .filter((item) => item.status === 'active' && item.serverId === serverId && item.gpuIndex === gpuIndex && item.id !== excludeAllocationId && (item.projectId === targetProjectId || item.mode === 'exclusive' || mode === 'exclusive'))
+      .map((item) => ({
+        serverId: item.serverId,
+        gpuIndex: item.gpuIndex,
+        existingAllocationId: item.id,
+        existingProjectId: item.projectId,
+        existingProjectName: browserProjects.find((p) => p.id === item.projectId)?.name ?? null,
+        mode: item.mode,
+        reason: `GPU ${gpuIndex} 已分配给项目 ${browserProjects.find((p) => p.id === item.projectId)?.name ?? item.projectId}`,
+      }))
+  },
+
+  // Feature 3: Experiment Automation
+  async getExperimentRunnerConfig(): Promise<ExperimentRunnerConfig> {
+    return isTauri ? invoke('get_experiment_runner_config') : { ...browserRunnerConfig }
+  },
+  async saveExperimentRunnerConfig(config: ExperimentRunnerConfig): Promise<ExperimentRunnerConfig> {
+    if (isTauri) return invoke('save_experiment_runner_config', { config })
+    browserRunnerConfig = { ...config }
+    return { ...browserRunnerConfig }
+  },
+  async listExperimentScanSources(): Promise<ExperimentScanSource[]> {
+    return isTauri ? invoke('list_experiment_scan_sources') : [...browserScanSources]
+  },
+  async saveExperimentScanSource(draft: ExperimentScanSourceDraft): Promise<ExperimentScanSource> {
+    if (isTauri) return invoke('save_experiment_scan_source', { draft })
+    const ts = Math.floor(Date.now() / 1000)
+    const id = draft.id ?? crypto.randomUUID()
+    const existing = browserScanSources.find((item) => item.id === id)
+    const saved: ExperimentScanSource = { ...draft, id, lastScannedAt: existing?.lastScannedAt ?? null, lastError: null, createdAt: existing?.createdAt ?? ts, updatedAt: ts }
+    browserScanSources = [saved, ...browserScanSources.filter((item) => item.id !== id)]
+    return saved
+  },
+  async deleteExperimentScanSource(sourceId: string): Promise<void> {
+    if (isTauri) return invoke('delete_experiment_scan_source', { sourceId })
+    browserScanSources = browserScanSources.filter((item) => item.id !== sourceId)
+  },
+  async scanExperimentSource(sourceId: string): Promise<ExperimentScanResult> {
+    if (isTauri) return invoke('scan_experiment_source', { sourceId })
+    return { sourceId, discoveredCount: 2, createdCount: 0, skippedExistingCount: 2, jobs: [], errors: [] }
+  },
+  async listExperimentJobs(projectId?: string, status?: string): Promise<ExperimentJob[]> {
+    if (isTauri) return invoke('list_experiment_jobs', { projectId: projectId ?? null, status: status ?? null })
+    return browserExperimentJobs.filter((job) => (!projectId || job.projectId === projectId) && (!status || job.status === status))
+  },
+  async saveExperimentJob(draft: ExperimentJobDraft): Promise<ExperimentJob> {
+    if (isTauri) return invoke('save_experiment_job', { draft })
+    const ts = Math.floor(Date.now() / 1000)
+    const id = draft.id ?? crypto.randomUUID()
+    const existing = browserExperimentJobs.find((item) => item.id === id)
+    const saved: ExperimentJob = {
+      id,
+      projectId: draft.projectId ?? null,
+      sourceId: draft.sourceId ?? null,
+      sourceKey: draft.sourceKey ?? null,
+      name: draft.name,
+      scriptPath: draft.scriptPath ?? null,
+      workingDirectory: draft.workingDirectory,
+      command: draft.command,
+      env: draft.env ?? {},
+      executionTarget: draft.executionTarget,
+      serverId: draft.serverId ?? null,
+      gpuIndices: draft.gpuIndices ?? [],
+      gpuCount: draft.gpuCount,
+      useProjectAllocations: draft.useProjectAllocations,
+      priority: draft.priority ?? 100,
+      dependsOn: draft.dependsOn ?? [],
+      status: draft.status ?? 'queued',
+      retryCount: existing?.retryCount ?? 0,
+      maxRetries: draft.maxRetries ?? 0,
+      aiOnFailure: draft.aiOnFailure ?? true,
+      aiProviderId: draft.aiProviderId ?? null,
+      aiDiagnosis: existing?.aiDiagnosis ?? null,
+      aiTaskId: existing?.aiTaskId ?? null,
+      runId: existing?.runId ?? null,
+      pid: existing?.pid ?? null,
+      logPath: existing?.logPath ?? null,
+      lastLogExcerpt: existing?.lastLogExcerpt ?? null,
+      exitCode: existing?.exitCode ?? null,
+      errorMessage: existing?.errorMessage ?? null,
+      createdAt: existing?.createdAt ?? ts,
+      updatedAt: ts,
+      startedAt: existing?.startedAt ?? null,
+      finishedAt: existing?.finishedAt ?? null,
+    }
+    browserExperimentJobs = [saved, ...browserExperimentJobs.filter((item) => item.id !== id)]
+    return saved
+  },
+  async deleteExperimentJob(jobId: string): Promise<void> {
+    if (isTauri) return invoke('delete_experiment_job', { jobId })
+    browserExperimentJobs = browserExperimentJobs.filter((item) => item.id !== jobId)
+  },
+  async controlExperimentJob(jobId: string, action: 'start_now' | 'pause' | 'resume' | 'retry' | 'cancel'): Promise<ExperimentJob> {
+    if (isTauri) return invoke('control_experiment_job', { jobId, action })
+    const ts = Math.floor(Date.now() / 1000)
+    let updated: ExperimentJob | undefined
+    browserExperimentJobs = browserExperimentJobs.map((job) => {
+      if (job.id !== jobId) return job
+      const nextStatus = action === 'pause' ? 'paused' : action === 'cancel' ? 'cancelled' : action === 'start_now' ? 'running' : 'queued'
+      updated = { ...job, status: nextStatus, updatedAt: ts, startedAt: action === 'start_now' ? ts : job.startedAt }
+      return updated
+    })
+    if (!updated) throw new Error('实验任务不存在')
+    return updated
+  },
+  async tickExperimentRunner(includeScan = true): Promise<ExperimentTickReport> {
+    if (isTauri) return invoke('tick_experiment_runner', { includeScan })
+    return { scannedSources: browserScanSources.length, newlyDiscovered: 0, completedJobs: [], failedJobs: [], retriedJobs: [], aiEscalatedJobs: [], startedJobs: [], blockedJobs: [], errors: [] }
+  },
+  async readExperimentLog(jobId: string, lines = 200): Promise<string> {
+    if (isTauri) return invoke('read_experiment_log', { jobId, lines })
+    return browserExperimentJobs.find((job) => job.id === jobId)?.lastLogExcerpt ?? '[演示模式] 暂无日志输出'
+  },
+
+  // Feature 4: AI Provider Management & Dispatch
+  async listAiProviders(): Promise<AiProviderConfig[]> {
+    return isTauri ? invoke('list_ai_providers') : [...browserAiProviders]
+  },
+  async saveAiProvider(draft: AiProviderDraft): Promise<AiProviderConfig> {
+    if (isTauri) return invoke('save_ai_provider', { draft })
+    const ts = Math.floor(Date.now() / 1000)
+    const id = draft.id ?? crypto.randomUUID()
+    const existing = browserAiProviders.find((item) => item.id === id)
+    const saved: AiProviderConfig = {
+      id,
+      name: draft.name,
+      protocol: draft.protocol,
+      baseUrl: draft.baseUrl,
+      model: draft.model,
+      apiKeyEnvVar: draft.apiKeyEnvVar ?? null,
+      hasApiKey: draft.clearApiKey ? false : Boolean(draft.apiKey || existing?.hasApiKey),
+      apiKeyPreview: draft.clearApiKey ? null : draft.apiKey ? `${draft.apiKey.slice(0, 4)}••••` : existing?.apiKeyPreview ?? null,
+      temperature: draft.temperature ?? 0.2,
+      maxTokens: draft.maxTokens ?? 2048,
+      timeoutSeconds: draft.timeoutSeconds ?? 60,
+      systemPrompt: draft.systemPrompt ?? null,
+      isDefault: Boolean(draft.isDefault),
+      enabled: draft.enabled ?? true,
+      allowToolExecution: draft.allowToolExecution ?? true,
+      createdAt: existing?.createdAt ?? ts,
+      updatedAt: ts,
+    }
+    if (saved.isDefault) browserAiProviders = browserAiProviders.map((item) => ({ ...item, isDefault: false }))
+    browserAiProviders = [saved, ...browserAiProviders.filter((item) => item.id !== id)]
+    return saved
+  },
+  async deleteAiProvider(providerId: string): Promise<void> {
+    if (isTauri) return invoke('delete_ai_provider', { providerId })
+    browserAiProviders = browserAiProviders.filter((item) => item.id !== providerId)
+  },
+  async testAiProvider(providerId: string): Promise<AiProviderTestResult> {
+    if (isTauri) return invoke('test_ai_provider', { providerId })
+    const provider = browserAiProviders.find((item) => item.id === providerId)
+    return { ok: true, providerId, model: provider?.model ?? 'demo-model', latencyMs: 142, replyPreview: 'OK（浏览器演示模式）', error: null }
+  },
+  async listAiTasks(limit = 30): Promise<AiTaskRecord[]> {
+    return isTauri ? invoke('list_ai_tasks', { limit }) : browserAiTasks.slice(0, limit)
+  },
+  async dispatchAiTask(request: AiDispatchRequest): Promise<AiTaskRecord> {
+    if (isTauri) return invoke('dispatch_ai_task', { request })
+    const ts = Math.floor(Date.now() / 1000)
+    const provider = browserAiProviders.find((item) => item.id === request.providerId) ?? browserAiProviders[0]
+    const task: AiTaskRecord = {
+      id: crypto.randomUUID(),
+      providerId: provider?.id ?? 'demo-ai',
+      providerName: provider?.name ?? 'Demo AI',
+      model: provider?.model ?? 'demo-model',
+      trigger: request.trigger ?? 'user',
+      executionMode: request.executionMode ?? 'execute',
+      prompt: request.prompt,
+      contextSummary: null,
+      projectId: request.projectId ?? null,
+      experimentId: request.experimentId ?? null,
+      status: 'completed',
+      responseText: `已理解任务“${request.prompt}”：当前集群共有 ${browserGpuAllocations.length} 条项目显卡分配与 ${browserExperimentJobs.length} 个实验任务（浏览器演示回复）。`,
+      toolCalls: [{ id: crypto.randomUUID(), toolName: 'racktop_get_cluster_overview', arguments: {}, result: { ok: true }, ok: true, executed: true, durationMs: 18 }],
+      error: null,
+      createdAt: ts,
+      finishedAt: ts + 1,
+    }
+    browserAiTasks = [task, ...browserAiTasks]
+    return task
+  },
+
 }

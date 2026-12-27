@@ -614,6 +614,557 @@ impl Default for AppSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentApiConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_agent_bind_host")]
+    pub bind_host: String,
+    #[serde(default = "default_agent_api_port")]
+    pub port: u16,
+    #[serde(default = "default_true")]
+    pub require_auth: bool,
+    #[serde(default = "default_true")]
+    pub allow_write_tools: bool,
+    #[serde(default)]
+    pub auth_token: String,
+}
+
+fn default_agent_bind_host() -> String {
+    "127.0.0.1".into()
+}
+
+fn default_agent_api_port() -> u16 {
+    17820
+}
+
+impl Default for AgentApiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            bind_host: default_agent_bind_host(),
+            port: default_agent_api_port(),
+            require_auth: true,
+            allow_write_tools: true,
+            auth_token: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentApiStatus {
+    pub running: bool,
+    pub url: Option<String>,
+    pub mcp_http_url: Option<String>,
+    pub bind_host: String,
+    pub port: u16,
+    pub require_auth: bool,
+    pub allow_write_tools: bool,
+    pub auth_token: Option<String>,
+    pub tool_count: usize,
+    pub data_dir: String,
+    pub mcp_stdio_command: String,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGpuAllocation {
+    pub id: String,
+    pub project_id: String,
+    pub server_id: String,
+    pub gpu_index: u32,
+    #[serde(default)]
+    pub gpu_uuid: Option<String>,
+    #[serde(default)]
+    pub gpu_name: Option<String>,
+    #[serde(default = "default_allocation_mode")]
+    pub mode: String,
+    #[serde(default = "default_allocation_status")]
+    pub status: String,
+    #[serde(default = "default_priority")]
+    pub priority: i32,
+    #[serde(default = "default_assigned_by")]
+    pub assigned_by: String,
+    #[serde(default)]
+    pub note: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_allocation_mode() -> String {
+    "exclusive".into()
+}
+
+fn default_allocation_status() -> String {
+    "active".into()
+}
+
+fn default_priority() -> i32 {
+    100
+}
+
+fn default_assigned_by() -> String {
+    "user".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGpuAllocationDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub project_id: String,
+    pub server_id: String,
+    pub gpu_index: u32,
+    #[serde(default)]
+    pub gpu_uuid: Option<String>,
+    #[serde(default)]
+    pub gpu_name: Option<String>,
+    #[serde(default = "default_allocation_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub priority: Option<i32>,
+    #[serde(default)]
+    pub assigned_by: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub force_reassign: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuAllocationConflict {
+    pub server_id: String,
+    pub gpu_index: u32,
+    pub existing_allocation_id: String,
+    pub existing_project_id: String,
+    #[serde(default)]
+    pub existing_project_name: Option<String>,
+    pub mode: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentScanSource {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default = "default_scan_source_type")]
+    pub source_type: String,
+    #[serde(default)]
+    pub server_id: Option<String>,
+    pub path: String,
+    #[serde(default = "default_experiment_pattern")]
+    pub pattern: String,
+    #[serde(default = "default_execution_target")]
+    pub execution_target: String,
+    #[serde(default = "default_gpu_count")]
+    pub default_gpu_count: u32,
+    #[serde(default = "default_true")]
+    pub use_project_allocations: bool,
+    #[serde(default = "default_true")]
+    pub ai_on_failure: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub last_scanned_at: Option<i64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_scan_source_type() -> String {
+    "remote_ssh".into()
+}
+
+fn default_experiment_pattern() -> String {
+    "racktop-experiments.json,exp_*.sh,run_*.sh,experiment_*.sh".into()
+}
+
+fn default_execution_target() -> String {
+    "ssh".into()
+}
+
+fn default_gpu_count() -> u32 {
+    1
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentScanSourceDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default = "default_scan_source_type")]
+    pub source_type: String,
+    #[serde(default)]
+    pub server_id: Option<String>,
+    pub path: String,
+    #[serde(default = "default_experiment_pattern")]
+    pub pattern: String,
+    #[serde(default = "default_execution_target")]
+    pub execution_target: String,
+    #[serde(default = "default_gpu_count")]
+    pub default_gpu_count: u32,
+    #[serde(default = "default_true")]
+    pub use_project_allocations: bool,
+    #[serde(default = "default_true")]
+    pub ai_on_failure: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentJob {
+    pub id: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_key: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub script_path: Option<String>,
+    pub working_directory: String,
+    pub command: String,
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+    #[serde(default = "default_execution_target")]
+    pub execution_target: String,
+    #[serde(default)]
+    pub server_id: Option<String>,
+    #[serde(default)]
+    pub gpu_indices: Vec<u32>,
+    #[serde(default = "default_gpu_count")]
+    pub gpu_count: u32,
+    #[serde(default = "default_true")]
+    pub use_project_allocations: bool,
+    #[serde(default = "default_priority")]
+    pub priority: i32,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default = "default_experiment_status")]
+    pub status: String,
+    #[serde(default)]
+    pub retry_count: u32,
+    #[serde(default)]
+    pub max_retries: u32,
+    #[serde(default = "default_true")]
+    pub ai_on_failure: bool,
+    #[serde(default)]
+    pub ai_provider_id: Option<String>,
+    #[serde(default)]
+    pub ai_diagnosis: Option<String>,
+    #[serde(default)]
+    pub ai_task_id: Option<String>,
+    #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub log_path: Option<String>,
+    #[serde(default)]
+    pub last_log_excerpt: Option<String>,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub error_message: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    #[serde(default)]
+    pub started_at: Option<i64>,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+}
+
+fn default_experiment_status() -> String {
+    "queued".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentJobDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_key: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub script_path: Option<String>,
+    pub working_directory: String,
+    pub command: String,
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+    #[serde(default = "default_execution_target")]
+    pub execution_target: String,
+    #[serde(default)]
+    pub server_id: Option<String>,
+    #[serde(default)]
+    pub gpu_indices: Vec<u32>,
+    #[serde(default = "default_gpu_count")]
+    pub gpu_count: u32,
+    #[serde(default = "default_true")]
+    pub use_project_allocations: bool,
+    #[serde(default = "default_priority")]
+    pub priority: i32,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub max_retries: u32,
+    #[serde(default = "default_true")]
+    pub ai_on_failure: bool,
+    #[serde(default)]
+    pub ai_provider_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentRunnerConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_runner_poll_seconds")]
+    pub poll_interval_seconds: u64,
+    #[serde(default = "default_runner_scan_seconds")]
+    pub scan_interval_seconds: u64,
+    #[serde(default = "default_max_concurrent_runs")]
+    pub max_concurrent_runs: u32,
+    #[serde(default = "default_true")]
+    pub auto_escalate_to_ai: bool,
+    #[serde(default)]
+    pub default_ai_provider_id: Option<String>,
+}
+
+fn default_runner_poll_seconds() -> u64 {
+    8
+}
+
+fn default_runner_scan_seconds() -> u64 {
+    15
+}
+
+fn default_max_concurrent_runs() -> u32 {
+    2
+}
+
+impl Default for ExperimentRunnerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            poll_interval_seconds: default_runner_poll_seconds(),
+            scan_interval_seconds: default_runner_scan_seconds(),
+            max_concurrent_runs: default_max_concurrent_runs(),
+            auto_escalate_to_ai: true,
+            default_ai_provider_id: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentScanResult {
+    pub source_id: String,
+    pub discovered_count: usize,
+    pub created_count: usize,
+    pub skipped_existing_count: usize,
+    pub jobs: Vec<ExperimentJob>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExperimentTickReport {
+    pub scanned_sources: usize,
+    pub newly_discovered: usize,
+    pub completed_jobs: Vec<String>,
+    pub failed_jobs: Vec<String>,
+    pub retried_jobs: Vec<String>,
+    pub ai_escalated_jobs: Vec<String>,
+    pub started_jobs: Vec<String>,
+    pub blocked_jobs: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderConfig {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_ai_protocol")]
+    pub protocol: String,
+    pub base_url: String,
+    pub model: String,
+    #[serde(default)]
+    pub api_key_env_var: Option<String>,
+    #[serde(default)]
+    pub has_api_key: bool,
+    #[serde(default)]
+    pub api_key_preview: Option<String>,
+    #[serde(default = "default_ai_temperature")]
+    pub temperature: f32,
+    #[serde(default = "default_ai_max_tokens")]
+    pub max_tokens: u32,
+    #[serde(default = "default_ai_timeout")]
+    pub timeout_seconds: u64,
+    #[serde(default)]
+    pub system_prompt: Option<String>,
+    #[serde(default)]
+    pub is_default: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub allow_tool_execution: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_ai_protocol() -> String {
+    "openai_compatible".into()
+}
+
+fn default_ai_temperature() -> f32 {
+    0.2
+}
+
+fn default_ai_max_tokens() -> u32 {
+    2048
+}
+
+fn default_ai_timeout() -> u64 {
+    60
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default = "default_ai_protocol")]
+    pub protocol: String,
+    pub base_url: String,
+    pub model: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub clear_api_key: bool,
+    #[serde(default)]
+    pub api_key_env_var: Option<String>,
+    #[serde(default = "default_ai_temperature")]
+    pub temperature: f32,
+    #[serde(default = "default_ai_max_tokens")]
+    pub max_tokens: u32,
+    #[serde(default = "default_ai_timeout")]
+    pub timeout_seconds: u64,
+    #[serde(default)]
+    pub system_prompt: Option<String>,
+    #[serde(default)]
+    pub is_default: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub allow_tool_execution: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderTestResult {
+    pub ok: bool,
+    pub provider_id: String,
+    pub model: String,
+    pub latency_ms: u64,
+    #[serde(default)]
+    pub reply_preview: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiToolCallRecord {
+    pub id: String,
+    pub tool_name: String,
+    pub arguments: serde_json::Value,
+    pub result: serde_json::Value,
+    pub ok: bool,
+    pub executed: bool,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiTaskRecord {
+    pub id: String,
+    pub provider_id: String,
+    pub provider_name: String,
+    pub model: String,
+    #[serde(default = "default_ai_trigger")]
+    pub trigger: String,
+    #[serde(default = "default_ai_execution_mode")]
+    pub execution_mode: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub context_summary: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub experiment_id: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub response_text: Option<String>,
+    #[serde(default)]
+    pub tool_calls: Vec<AiToolCallRecord>,
+    #[serde(default)]
+    pub error: Option<String>,
+    pub created_at: i64,
+    #[serde(default)]
+    pub finished_at: Option<i64>,
+}
+
+fn default_ai_trigger() -> String {
+    "user".into()
+}
+
+fn default_ai_execution_mode() -> String {
+    "execute".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiDispatchRequest {
+    #[serde(default)]
+    pub provider_id: Option<String>,
+    pub prompt: String,
+    #[serde(default)]
+    pub trigger: Option<String>,
+    #[serde(default)]
+    pub execution_mode: Option<String>,
+    #[serde(default)]
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub experiment_id: Option<String>,
+    #[serde(default)]
+    pub max_tool_rounds: Option<u32>,
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::AppSettings;
