@@ -1,4 +1,5 @@
 import { deriveSystemMemoryWarnings, hasSystemMemoryWarning, systemMemoryPercent, systemMemoryThreshold, loadIgnoredSystemMemoryWarnings, IGNORED_SYSTEM_MEMORY_KEY, type SystemMemoryWarning } from './utils/systemMemoryWarning'
+import { useI18n, type AppLocale } from './i18n'
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { listen } from '@tauri-apps/api/event'
@@ -32,6 +33,7 @@ import {
   HardDrive,
   History,
   KeyRound,
+  Languages,
   LayoutDashboard,
   ListFilter,
   LoaderCircle,
@@ -356,6 +358,7 @@ function App() {
   const [importingConfig, setImportingConfig] = useState(false)
   const [importDrafts, setImportDrafts] = useState<ServerDraft[] | null>(null)
   const [mainView, setMainView] = useState<'server' | 'fleet' | 'idle' | 'mine' | 'projects'>(() => browserPreviewState === 'terminal' || browserPreviewState === 'reconnecting' || browserPreviewState === 'notifications' ? 'server' : 'fleet')
+  const { locale, setLocale } = useI18n()
   const [projects, setProjects] = useState<Project[]>([])
   const [projectEditor, setProjectEditor] = useState<Project | null | 'new'>(null)
   const [projectPendingDelete, setProjectPendingDelete] = useState<Project | null>(null)
@@ -1058,7 +1061,8 @@ function App() {
     document.documentElement.dataset.fontSize = 'standard'
     document.documentElement.dataset.reduceMotion = settings.reduceMotion ? 'true' : 'false'
     document.documentElement.style.setProperty('--own-accent', settings.currentUserAccent)
-  }, [settings])
+    if (settings.language) setLocale(settings.language)
+  }, [settings, setLocale])
 
   useEffect(() => {
     const root = document.querySelector<HTMLElement>('.app-shell')
@@ -1860,6 +1864,22 @@ function App() {
               if (reason) setToast(`历史同步失败：${reason}`)
             }} />}</span>}
             <span className={`refresh-label ${paused ? 'is-paused' : ''}`}><Clock3 size={14} />{paused ? '采集已暂停' : mainView === 'server' && selectedServer ? relativeTime(selectedServer.lastSeenAt) : totals.latestRefresh ? relativeTime(totals.latestRefresh) : `${settings?.defaultSamplingIntervalSeconds ?? 2} 秒采样`}</span>
+            <button
+              className="button button--secondary lang-toggle"
+              type="button"
+              aria-label={locale === 'en' ? 'Switch to Chinese' : '切换为英文'}
+              title={locale === 'en' ? 'Switch to Simplified Chinese' : 'Switch to English'}
+              onClick={() => {
+                const next: AppLocale = locale === 'en' ? 'zh-CN' : 'en'
+                setLocale(next)
+                if (settings) {
+                  void api.saveSettings({ ...settings, language: next }).then(setSettings).catch(() => {})
+                }
+              }}
+            >
+              <Languages size={15} />
+              <span>{locale === 'en' ? '中文' : 'EN'}</span>
+            </button>
             <button className="button button--secondary" onClick={() => void runManualRefreshAll()} disabled={manualRefreshingAll}><RefreshCw size={16} className={manualRefreshingAll ? 'spin' : ''} />刷新全部</button>
             <button className="icon-button" aria-label="预约与通知" onClick={() => setShowReservationCenter(true)}><Bell size={18} />{(totals.hot > 0 || activeIdleReservationCount > 0 || gpuMemoryStallWarnings.length > 0 || systemMemoryWarnings.length > 0) && <span className="notification-dot" />}</button>
             <DesktopWindowControls />
@@ -2762,6 +2782,7 @@ function IdleReservationCenter({ reservations, warnings, systemMemoryWarnings, o
 }
 
 export function SettingsSheet({ settings, zoom = 1, onZoomChange = () => {}, onboardingVisible, onClose, onSave }: { settings: AppSettings; zoom?: number; onZoomChange?: (value: number) => void; onboardingVisible: boolean; onClose: () => void; onSave: (settings: AppSettings, showOnboarding: boolean) => Promise<void> }) {
+  const { locale, setLocale } = useI18n()
   const [value, setValue] = useState(settings)
   const [showOnboarding, setShowOnboarding] = useState(onboardingVisible)
   const [saving, setSaving] = useState(false)
@@ -2772,6 +2793,7 @@ export function SettingsSheet({ settings, zoom = 1, onZoomChange = () => {}, onb
       <header className="sheet__header"><div><p className="eyebrow">偏好设置</p><h2 id="settings-title">外观、采样与历史</h2></div><button className="icon-button" onClick={onClose} aria-label="关闭"><X size={18} /></button></header>
       <div className="settings-body">
         <SettingsGroup icon={<CheckCircle2 />} title="通用">
+          <label className="settings-choice-row"><span><strong>界面语言</strong><small>切换应用显示的简体中文或英文界面</small></span><select aria-label="界面语言" value={value.language ?? locale} onChange={(event) => { const next = event.target.value as AppLocale; set('language', next); setLocale(next) }}><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
           <label className="switch-row"><span><strong>显示新手引导</strong><small>在算力总览顶部显示五步清单，引导完成服务器接入、添加数据集或模型、项目关联、启动配置和首次任务。</small></span><input type="checkbox" checked={showOnboarding} onChange={(event) => setShowOnboarding(event.target.checked)} /></label>
           <label className="switch-row"><span><strong>显示添加服务器引导</strong><small>新增服务器时先显示 SSH 安全连接说明，包括认证方式、Host Key 核验和远端历史设置。</small></span><input type="checkbox" checked={value.showAddServerGuide} onChange={(event) => set('showAddServerGuide', event.target.checked)} /></label>
         </SettingsGroup>

@@ -245,6 +245,7 @@ export interface AppSettings {
   menuBarMode: 'compact' | 'expanded'
   reduceMotion: boolean
   showAddServerGuide: boolean
+  language?: 'zh-CN' | 'en'
 }
 
 export interface IdleReservationFilters {

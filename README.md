@@ -2,6 +2,8 @@
   🌐 Language:
   <kbd><strong>✔简体中文</strong></kbd>
   <a href="./README_EN.md"><kbd>English</kbd></a>
+  ·
+  <a href="https://tongzh-seu.github.io/RackTop/"><kbd>✨ 产品主页 / Website</kbd></a>
 </div>
 
 <p align="center">
@@ -79,6 +81,45 @@ Windows版本若提示“智能应用控制已阻止可能不安全的应用”�
 - **启动配置与任务管理**：保存项目级启动配置，在不同服务器和 GPU 上切换工作目录、GPU 卡号、Shell 命令、超参数和日志路径，再统一启动和监测任务。
 - **运行状态与历史**：查看 RackTop 任务和外部进程、日志、资源监测、历史热力图，以及离线、高温、空闲和进程退出通知。
 - **安全连接**：支持 SSH Agent、密钥、密码、`~/.ssh/config`、ProxyJump 和 Host Key 指纹核验，不自动接受未知主机。
+- **中英文双语界面**：软件内置简体中文与 English 实时一键切换（顶部快捷切换 + 设置 → 通用持久化），同步维护双语文档与 [Apple 风格 GitHub Pages 产品主页](https://tongzh-seu.github.io/RackTop/)。
+
+## AI 调度、显卡分配与多 Agent 协同（开发版新特性）
+
+RackTop 正从「GPU 监控工作台」升级为 **面向服务器与 AI Agent 的统一调度中枢**，在左侧 **「AI 与调度」** 工作区及标准 MCP/HTTP 接口中提供以下六大能力：
+
+1. **AI / MCP 标准工具接口（`racktop-mcp` + 本地认证 HTTP `/mcp`）**
+   - 内置 38 个统一 MCP 工具、7 类只读资源（`racktop://cluster/overview`、`racktop://allocations`、`racktop://agents` 等）与 Prompt 模板。
+   - 同时提供独立 stdio MCP 二进制 `racktop-mcp` 与仅限本机监听（`127.0.0.1`）的 Bearer Token 认证 REST + `/mcp` 端点，Claude Desktop、Cursor、Codex、Antigravity 等 Agent 均可直接接入操控集群。
+   - 配套演示动画：[`docs/demos/01_mcp_agent_api.mp4`](docs/demos/01_mcp_agent_api.mp4)
+2. **项目级精确显卡分配（精确到服务器与 GPU 卡号）**
+   - 将具体服务器的指定显卡编号（`serverId + gpuIndex`）动态分配给具体项目，支持独占（`exclusive`）/ 共享（`shared`）、暂停/恢复、强制重分配、冲突检测与实时显存/利用率聚合，并全面开放给 MCP Agent 动态增删改查。
+   - 配套演示动画：[`docs/demos/02_project_gpu_allocation.mp4`](docs/demos/02_project_gpu_allocation.mp4)
+3. **自动实验加载与无缝脚本调度（异常自动唤起 AI）**
+   - 定时扫描本地或远端 SSH 目录中的 `racktop-experiments.json` 清单及带 `# @racktop` 注释头的 `.sh` / `.py` 实验脚本，自动去重入队，严格按依赖链（`dependsOn`）和项目分配的显卡自动注入 `CUDA_VISIBLE_DEVICES` / `ASCEND_RT_VISIBLE_DEVICES` 无缝执行；重试仍失败时自动唤起已配置的 AI 读取日志诊断并处理。
+   - 配套演示动画：[`docs/demos/03_auto_experiment_runner.mp4`](docs/demos/03_auto_experiment_runner.mp4)
+4. **AI API 接入管理与自然语言集群调度**
+   - 支持接入 OpenAI 兼容（DeepSeek / Qwen / vLLM / Ollama）、Anthropic Claude、Google Gemini API（密钥隔离存储或环境变量注入），通过自然语言直接驱动多轮工具调用，支持 `execute`（自动执行）与 `plan_only`（只读规划）双模式与完整调用审计。
+   - 配套演示动画：[`docs/demos/04_ai_provider_dispatch.mp4`](docs/demos/04_ai_provider_dispatch.mp4)
+5. **无 SSH 离线遥测中继（为移动端同步奠基）**
+   - 当无法直连 SSH 或身处外网时，GPU 服务器端运行零依赖 POSIX 上报脚本（内置变化去重与精简 ~1 KB JSON 协议），每 60 秒将状态推送至 **私有 GitHub 仓库（ETag 零配额轮询）**、**Secret GitHub Gist（零 Git 历史膨胀）** 或 **自建 HTTPS / Cloudflare Worker 端点**；桌面端在 SSH 断连时自动回退至中继快照，未来手机端也可直接拉取同一精简协议。
+   - 配套演示动画：[`docs/demos/05_offline_telemetry_relay.mp4`](docs/demos/05_offline_telemetry_relay.mp4)
+6. **AI Agent 协同中心：Codex & Antigravity 多账号额度汇总与互相对话**
+   - 支持同时管理多个 **Codex** 与 **Antigravity** 账号及 API Key（支持本地 CLI 会话目录解析、Usage / Quota API 轮询与实时 Token/费用计费），一屏汇总 5h/7d 窗口剩余额度与各模型配额。
+   - 支持 **总 Agent 拆解并按剩余额度自动/手动派发子 Agent（`master_delegate`）** 以及 **Codex ⇄ Antigravity 多轮直接互相对话（`peer_dialogue`）**，真正实现「服务器管理 + AI Agent 调度」一体化。
+   - 配套演示动画：[`docs/demos/06_multi_agent_hub.mp4`](docs/demos/06_multi_agent_hub.mp4)
+
+### MCP 快速接入示例
+
+```json
+{
+  "mcpServers": {
+    "racktop": {
+      "command": "racktop-mcp",
+      "args": ["--data-dir", "~/Library/Application Support/com.racktop.desktop"]
+    }
+  }
+}
+```
 
 
 ## 安全与数据
