@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { aggregateTelemetryPreview } from '../utils/telemetryPreview'
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
-import type { AppSettings, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation, InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult, ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck, ProjectSyncProgress, ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult, Server, ServerConfigExport, ServerConfigImportPreview, ServerConfigImportResult, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution } from '../types/models'
+import type { AppSettings, CompactRelaySnapshot, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation, InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult, ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck, ProjectSyncProgress, ProjectSyncResult, RelayAgentScriptBundle, RelayChannelConfig, RelayChannelDraft, RelaySyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult, Server, ServerConfigExport, ServerConfigImportPreview, ServerConfigImportResult, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution } from '../types/models'
 import { clampPercent, gpuMemoryPercent, hasOtherUserGpuWorkload } from '../utils/gpu'
 import { normalizeIdleFilters } from '../utils/idleFilters'
 import { RACKTOP_MANAGED_IDENTITY_PATH } from '../utils/sshSetup'
@@ -299,6 +299,34 @@ let browserProjects: Project[] = [
 ]
 const browserProjectSyncProgress: ProjectSyncProgress[] = [{ projectId: 'demo-project-waterflower', targetServerId: 'demo-h100', transferredBytes: 31 * 1024, resumedBytes: 12 * 1024, totalBytes: 48 * 1024, startedAt: now - 12, state: 'transferring' }]
 const historyRequests = new Map<string, { expiresAt: number; request: Promise<HistoryPoint[]>; timer: ReturnType<typeof setTimeout> }>()
+let browserRelayChannels: RelayChannelConfig[] = [
+  {
+    id: 'demo-relay-github',
+    name: '私有 GitHub 遥测中继（移动端同步）',
+    provider: 'github_repo',
+    enabled: true,
+    autoFallbackOnSshError: true,
+    pollIntervalSeconds: 60,
+    staleAfterSeconds: 240,
+    repoOwner: 'your-username',
+    repoName: 'racktop-telemetry-private',
+    branch: 'racktop-telemetry',
+    pathPrefix: 'snapshots',
+    gistId: null,
+    endpointUrl: null,
+    tokenEnvVar: 'RACKTOP_RELAY_TOKEN',
+    hasToken: true,
+    tokenPreview: 'ghp_••••81c3',
+    serverMappings: [
+      { serverId: 'demo-233', serverKey: 'gpu-server-233' },
+      { serverId: 'demo-132', serverKey: 'a100-server-132' },
+    ],
+    lastSyncAt: now - 35,
+    lastError: null,
+    createdAt: now - 43_200,
+    updatedAt: now - 35,
+  },
+]
 const MAX_HISTORY_REQUESTS = 32
 const browserInteractionSummary: InteractionLogSummary = { sentBytes: 0, responseBytes: 0, storedBytes: 0, localStorageBytes: 36.3 * 1024 ** 2, failureCount: 0, servers: [] }
 
@@ -692,5 +720,70 @@ export const api = {
     const unlisten = await listen('notification-activation', read)
     read()
     return unlisten
+  },
+  async listRelayChannels(): Promise<RelayChannelConfig[]> {
+    return isTauri ? invoke('list_relay_channels') : [...browserRelayChannels]
+  },
+  async saveRelayChannel(draft: RelayChannelDraft): Promise<RelayChannelConfig> {
+    if (isTauri) return invoke('save_relay_channel', { draft })
+    const ts = Math.floor(Date.now() / 1000)
+    const id = draft.id ?? crypto.randomUUID()
+    const existing = browserRelayChannels.find((item) => item.id === id)
+    const saved: RelayChannelConfig = {
+      id,
+      name: draft.name,
+      provider: draft.provider,
+      enabled: draft.enabled,
+      autoFallbackOnSshError: draft.autoFallbackOnSshError,
+      pollIntervalSeconds: draft.pollIntervalSeconds,
+      staleAfterSeconds: draft.staleAfterSeconds,
+      repoOwner: draft.repoOwner ?? null,
+      repoName: draft.repoName ?? null,
+      branch: draft.branch ?? 'racktop-telemetry',
+      pathPrefix: draft.pathPrefix ?? 'snapshots',
+      gistId: draft.gistId ?? null,
+      endpointUrl: draft.endpointUrl ?? null,
+      tokenEnvVar: draft.tokenEnvVar ?? null,
+      hasToken: draft.clearToken ? false : Boolean(draft.token || existing?.hasToken),
+      tokenPreview: draft.clearToken ? null : draft.token ? `${draft.token.slice(0, 4)}••••` : existing?.tokenPreview ?? null,
+      serverMappings: draft.serverMappings,
+      lastSyncAt: existing?.lastSyncAt ?? null,
+      lastError: null,
+      createdAt: existing?.createdAt ?? ts,
+      updatedAt: ts,
+    }
+    browserRelayChannels = [saved, ...browserRelayChannels.filter((item) => item.id !== id)]
+    return saved
+  },
+  async deleteRelayChannel(channelId: string): Promise<void> {
+    if (isTauri) return invoke('delete_relay_channel', { channelId })
+    browserRelayChannels = browserRelayChannels.filter((item) => item.id !== channelId)
+  },
+  async syncRelayChannel(channelId: string): Promise<RelaySyncResult> {
+    if (isTauri) return invoke('sync_relay_channel', { channelId })
+    const channel = browserRelayChannels.find((item) => item.id === channelId)
+    const ts = Math.floor(Date.now() / 1000)
+    return {
+      channelId,
+      syncedCount: channel?.serverMappings.length ?? 0,
+      staleCount: 0,
+      failedCount: 0,
+      items: (channel?.serverMappings ?? []).map((m) => ({ serverId: m.serverId, serverKey: m.serverKey, updated: true, stale: false, timestamp: ts, ageSeconds: 2, error: null })),
+    }
+  },
+  async pushRelaySnapshot(channelId: string, snapshot: CompactRelaySnapshot): Promise<void> {
+    if (isTauri) return invoke('push_relay_snapshot', { channelId, snapshot })
+  },
+  async generateRelayAgentScript(channelId: string, serverKey: string): Promise<RelayAgentScriptBundle> {
+    if (isTauri) return invoke('generate_relay_agent_script', { channelId, serverKey })
+    const channel = browserRelayChannels.find((item) => item.id === channelId)
+    return {
+      channelId,
+      serverKey,
+      provider: channel?.provider ?? 'github_repo',
+      intervalSeconds: channel?.pollIntervalSeconds ?? 60,
+      script: `#!/bin/sh\n# RackTop Relay Agent (${channel?.provider ?? 'github_repo'}) for ${serverKey}`,
+      installCommand: `export RACKTOP_RELAY_TOKEN='<TOKEN>' && chmod +x racktop-relay-${serverKey}.sh && nohup ./racktop-relay-${serverKey}.sh &`,
+    }
   },
 }
