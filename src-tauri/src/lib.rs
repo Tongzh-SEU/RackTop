@@ -7,11 +7,13 @@ mod host_key;
 pub mod models;
 mod process_lifetime;
 mod project_sync;
+pub mod relay;
 mod remote_history;
 mod ssh_config;
 pub mod ssh_routes;
 mod ssh_keys;
 pub mod storage;
+pub mod storage_relay;
 pub mod disk_scan;
 mod terminal;
 mod tray_theme;
@@ -22,8 +24,10 @@ use models::{
     AppSettings, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation,
     InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult,
     ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck, ProjectSyncProgress,
-    ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult,
+    ProjectSyncResult, RelayAgentScriptBundle, RelayChannelConfig, RelayChannelDraft,
+    RelaySyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult,
     Server, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution,
+    CompactRelaySnapshot,
 };
 use std::collections::HashMap;
 #[cfg(target_os = "macos")]
@@ -607,6 +611,20 @@ async fn collect_server(
             }
         }
         Err(error) => {
+            if let Some(fallback_snapshot) =
+                relay::try_fetch_fallback_snapshot(&database, &server_id).await
+            {
+                let stored_bytes = if record_history {
+                    let _ = database.save_snapshot(&fallback_snapshot);
+                    serde_json::to_vec(&fallback_snapshot)
+                        .map(|bytes| bytes.len() as u64)
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                logs.finish(log_id, stored_bytes, stored_bytes, None);
+                return Ok(fallback_snapshot);
+            }
             logs.finish(log_id, 0, 0, Some(error.clone()));
             Err(error)
         }
@@ -1525,6 +1543,56 @@ fn update_tray_summary(
 }
 
 #[tauri::command]
+fn list_relay_channels(
+    database: State<'_, Database>,
+) -> Result<Vec<RelayChannelConfig>, String> {
+    database.list_relay_channels()
+}
+
+#[tauri::command]
+fn save_relay_channel(
+    database: State<'_, Database>,
+    draft: RelayChannelDraft,
+) -> Result<RelayChannelConfig, String> {
+    database.save_relay_channel(draft)
+}
+
+#[tauri::command]
+fn delete_relay_channel(
+    database: State<'_, Database>,
+    channel_id: String,
+) -> Result<(), String> {
+    database.delete_relay_channel(&channel_id)
+}
+
+#[tauri::command]
+async fn sync_relay_channel(
+    database: State<'_, Database>,
+    channel_id: String,
+) -> Result<RelaySyncResult, String> {
+    relay::sync_channel(&database, &channel_id).await
+}
+
+#[tauri::command]
+async fn push_relay_snapshot(
+    database: State<'_, Database>,
+    channel_id: String,
+    snapshot: CompactRelaySnapshot,
+) -> Result<(), String> {
+    relay::push_snapshot_to_channel(&database, &channel_id, &snapshot).await
+}
+
+#[tauri::command]
+fn generate_relay_agent_script(
+    database: State<'_, Database>,
+    channel_id: String,
+    server_key: String,
+) -> Result<RelayAgentScriptBundle, String> {
+    let channel = database.get_relay_channel(&channel_id)?;
+    relay::generate_relay_agent_script(&channel, &server_key)
+}
+
+#[tauri::command]
 fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
     window.minimize().map_err(|error| error.to_string())
 }
@@ -1753,6 +1821,12 @@ pub fn run() {
             launch_managed_run,
             read_managed_run_log,
             get_managed_run_status,
+            list_relay_channels,
+            save_relay_channel,
+            delete_relay_channel,
+            sync_relay_channel,
+            push_relay_snapshot,
+            generate_relay_agent_script,
             update_tray_summary,
             window_minimize,
             window_toggle_maximize,

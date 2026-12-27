@@ -614,6 +614,209 @@ impl Default for AppSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayServerMapping {
+    pub server_id: String,
+    pub server_key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayChannelConfig {
+    pub id: String,
+    pub name: String,
+    #[serde(default = "default_relay_provider")]
+    pub provider: String, // "github_repo" | "github_gist" | "http_endpoint"
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_fallback_on_ssh_error: bool,
+    #[serde(default = "default_relay_poll_seconds")]
+    pub poll_interval_seconds: u64,
+    #[serde(default = "default_relay_stale_seconds")]
+    pub stale_after_seconds: u64,
+    #[serde(default)]
+    pub repo_owner: Option<String>,
+    #[serde(default)]
+    pub repo_name: Option<String>,
+    #[serde(default = "default_relay_branch")]
+    pub branch: String,
+    #[serde(default = "default_relay_path_prefix")]
+    pub path_prefix: String,
+    #[serde(default)]
+    pub gist_id: Option<String>,
+    #[serde(default)]
+    pub endpoint_url: Option<String>,
+    #[serde(default)]
+    pub token_env_var: Option<String>,
+    #[serde(default)]
+    pub has_token: bool,
+    #[serde(default)]
+    pub token_preview: Option<String>,
+    #[serde(default)]
+    pub server_mappings: Vec<RelayServerMapping>,
+    #[serde(default)]
+    pub last_sync_at: Option<i64>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+fn default_relay_provider() -> String {
+    "github_repo".into()
+}
+fn default_relay_poll_seconds() -> u64 {
+    60
+}
+fn default_relay_stale_seconds() -> u64 {
+    240
+}
+fn default_relay_branch() -> String {
+    "racktop-telemetry".into()
+}
+fn default_relay_path_prefix() -> String {
+    "snapshots".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayChannelDraft {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default = "default_relay_provider")]
+    pub provider: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_fallback_on_ssh_error: bool,
+    #[serde(default = "default_relay_poll_seconds")]
+    pub poll_interval_seconds: u64,
+    #[serde(default = "default_relay_stale_seconds")]
+    pub stale_after_seconds: u64,
+    #[serde(default)]
+    pub repo_owner: Option<String>,
+    #[serde(default)]
+    pub repo_name: Option<String>,
+    #[serde(default = "default_relay_branch")]
+    pub branch: String,
+    #[serde(default = "default_relay_path_prefix")]
+    pub path_prefix: String,
+    #[serde(default)]
+    pub gist_id: Option<String>,
+    #[serde(default)]
+    pub endpoint_url: Option<String>,
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub clear_token: bool,
+    #[serde(default)]
+    pub token_env_var: Option<String>,
+    #[serde(default)]
+    pub server_mappings: Vec<RelayServerMapping>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactRelayGpu {
+    pub i: u32,
+    #[serde(default)]
+    pub u: String,
+    pub n: String,
+    pub ut: f64,
+    pub mu: f64,
+    pub mt: f64,
+    #[serde(default)]
+    pub t: f64,
+    #[serde(default)]
+    pub p: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactRelayProcess {
+    pub g: u32,
+    pub pid: u32,
+    pub u: String,
+    pub m: f64,
+    pub cmd: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactRelaySnapshot {
+    #[serde(default = "default_relay_schema_version")]
+    pub schema_version: u32,
+    pub server_key: String,
+    pub hostname: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub os_id: String,
+    #[serde(default)]
+    pub os_name: String,
+    pub timestamp: i64,
+    #[serde(default = "default_relay_vendor")]
+    pub accelerator_vendor: String,
+    #[serde(default)]
+    pub cpu_pct: f64,
+    #[serde(default)]
+    pub mem_used_mb: f64,
+    #[serde(default)]
+    pub mem_total_mb: f64,
+    #[serde(default)]
+    pub load1: f64,
+    #[serde(default)]
+    pub gpus: Vec<CompactRelayGpu>,
+    #[serde(default)]
+    pub procs: Vec<CompactRelayProcess>,
+}
+
+fn default_relay_schema_version() -> u32 {
+    1
+}
+fn default_relay_vendor() -> String {
+    "nvidia".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelaySyncItem {
+    pub server_id: String,
+    pub server_key: String,
+    pub updated: bool,
+    pub stale: bool,
+    #[serde(default)]
+    pub timestamp: Option<i64>,
+    #[serde(default)]
+    pub age_seconds: Option<i64>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelaySyncResult {
+    pub channel_id: String,
+    pub synced_count: usize,
+    pub stale_count: usize,
+    pub failed_count: usize,
+    pub items: Vec<RelaySyncItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayAgentScriptBundle {
+    pub channel_id: String,
+    pub server_key: String,
+    pub provider: String,
+    pub interval_seconds: u64,
+    pub script: String,
+    pub install_command: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::AppSettings;

@@ -501,3 +501,117 @@ export interface ManagedRunRemoteStatus {
   status: 'running' | 'exited' | 'unknown'
   exitCode?: number | null
 }
+
+export type RelayProviderKind = 'github_repo' | 'github_gist' | 'http_endpoint'
+
+export interface RelayServerMapping {
+  serverId: string
+  serverKey: string
+}
+
+export interface RelayChannelConfig {
+  id: string
+  name: string
+  provider: RelayProviderKind
+  enabled: boolean
+  autoFallbackOnSshError: boolean
+  pollIntervalSeconds: number
+  staleAfterSeconds: number
+  repoOwner?: string | null
+  repoName?: string | null
+  branch: string
+  pathPrefix: string
+  gistId?: string | null
+  endpointUrl?: string | null
+  tokenEnvVar?: string | null
+  hasToken: boolean
+  tokenPreview?: string | null
+  serverMappings: RelayServerMapping[]
+  lastSyncAt?: number | null
+  lastError?: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface RelayChannelDraft {
+  id?: string
+  name: string
+  provider: RelayProviderKind
+  enabled: boolean
+  autoFallbackOnSshError: boolean
+  pollIntervalSeconds: number
+  staleAfterSeconds: number
+  repoOwner?: string | null
+  repoName?: string | null
+  branch?: string
+  pathPrefix?: string
+  gistId?: string | null
+  endpointUrl?: string | null
+  token?: string | null
+  clearToken?: boolean
+  tokenEnvVar?: string | null
+  serverMappings: RelayServerMapping[]
+}
+
+export interface CompactRelayGpu {
+  i: number
+  u?: string
+  n: string
+  ut: number
+  mu: number
+  mt: number
+  t?: number
+  p?: number
+}
+
+export interface CompactRelayProcess {
+  g: number
+  pid: number
+  u: string
+  m: number
+  cmd: string
+}
+
+export interface CompactRelaySnapshot {
+  schemaVersion: number
+  serverKey: string
+  hostname: string
+  username?: string
+  osId?: string
+  osName?: string
+  timestamp: number
+  acceleratorVendor?: string
+  cpuPct?: number
+  memUsedMb?: number
+  memTotalMb?: number
+  load1?: number
+  gpus: CompactRelayGpu[]
+  procs: CompactRelayProcess[]
+}
+
+export interface RelaySyncItem {
+  serverId: string
+  serverKey: string
+  updated: boolean
+  stale: boolean
+  timestamp?: number | null
+  ageSeconds?: number | null
+  error?: string | null
+}
+
+export interface RelaySyncResult {
+  channelId: string
+  syncedCount: number
+  staleCount: number
+  failedCount: number
+  items: RelaySyncItem[]
+}
+
+export interface RelayAgentScriptBundle {
+  channelId: string
+  serverKey: string
+  provider: string
+  intervalSeconds: number
+  script: string
+  installCommand: string
+}
