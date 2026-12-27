@@ -1,3 +1,4 @@
+pub mod agent_hub;
 mod app_update;
 mod config_transfer;
 #[cfg(target_os = "linux")]
@@ -12,6 +13,7 @@ mod ssh_config;
 pub mod ssh_routes;
 mod ssh_keys;
 pub mod storage;
+pub mod storage_agent_hub;
 pub mod disk_scan;
 mod terminal;
 mod tray_theme;
@@ -19,11 +21,13 @@ mod tray_theme;
 #[cfg(target_os = "windows")]
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use models::{
-    AppSettings, HistoryHeatmapPoint, HistoryPoint, HostKeyInfo, IdleReservation,
-    InteractionLogSummary, InteractionServerSummary, ManagedRunLaunchResult,
-    ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck, ProjectSyncProgress,
-    ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult, RemoteHistorySyncResult,
-    Server, ServerDraft, ServerNotificationSettings, Snapshot, UsageDistribution,
+    AgentAccountConfig, AgentAccountDraft, AgentDialogueRequest, AgentDialogueSession,
+    AgentRouteDecision, AgentRouteRequest, AgentUsageSummary, AppSettings, HistoryHeatmapPoint,
+    HistoryPoint, HostKeyInfo, IdleReservation, InteractionLogSummary, InteractionServerSummary,
+    ManagedRunLaunchResult, ManagedRunRemoteStatus, Project, ProjectDraft, ProjectPathCheck,
+    ProjectSyncProgress, ProjectSyncResult, RemoteCleanupResult, RemoteCleanupSweepResult,
+    RemoteHistorySyncResult, Server, ServerDraft, ServerNotificationSettings, Snapshot,
+    UsageDistribution,
 };
 use std::collections::HashMap;
 #[cfg(target_os = "macos")]
@@ -1525,6 +1529,76 @@ fn update_tray_summary(
 }
 
 #[tauri::command]
+fn list_agent_accounts(
+    database: State<'_, Database>,
+    vendor: Option<String>,
+) -> Result<Vec<AgentAccountConfig>, String> {
+    database.list_agent_accounts(vendor.as_deref())
+}
+
+#[tauri::command]
+fn save_agent_account(
+    database: State<'_, Database>,
+    draft: AgentAccountDraft,
+) -> Result<AgentAccountConfig, String> {
+    database.save_agent_account(draft)
+}
+
+#[tauri::command]
+fn delete_agent_account(
+    database: State<'_, Database>,
+    account_id: String,
+) -> Result<(), String> {
+    database.delete_agent_account(&account_id)
+}
+
+#[tauri::command]
+fn get_agent_usage_summary(
+    database: State<'_, Database>,
+) -> Result<AgentUsageSummary, String> {
+    agent_hub::build_usage_summary(&database)
+}
+
+#[tauri::command]
+async fn refresh_agent_account_usage(
+    database: State<'_, Database>,
+    account_id: String,
+) -> Result<AgentAccountConfig, String> {
+    agent_hub::refresh_agent_account_usage(&database, &account_id).await
+}
+
+#[tauri::command]
+async fn refresh_all_agent_usage(
+    database: State<'_, Database>,
+) -> Result<AgentUsageSummary, String> {
+    agent_hub::refresh_all_agent_usage(&database).await
+}
+
+#[tauri::command]
+fn route_agent_account(
+    database: State<'_, Database>,
+    request: AgentRouteRequest,
+) -> Result<AgentRouteDecision, String> {
+    agent_hub::route_agent_account(&database, &request)
+}
+
+#[tauri::command]
+fn list_agent_dialogues(
+    database: State<'_, Database>,
+    limit: Option<usize>,
+) -> Result<Vec<AgentDialogueSession>, String> {
+    database.list_agent_dialogues(limit.unwrap_or(20))
+}
+
+#[tauri::command]
+async fn run_agent_dialogue(
+    database: State<'_, Database>,
+    request: AgentDialogueRequest,
+) -> Result<AgentDialogueSession, String> {
+    agent_hub::run_agent_dialogue(&database, request).await
+}
+
+#[tauri::command]
 fn window_minimize(window: tauri::WebviewWindow) -> Result<(), String> {
     window.minimize().map_err(|error| error.to_string())
 }
@@ -1753,6 +1827,15 @@ pub fn run() {
             launch_managed_run,
             read_managed_run_log,
             get_managed_run_status,
+            list_agent_accounts,
+            save_agent_account,
+            delete_agent_account,
+            get_agent_usage_summary,
+            refresh_agent_account_usage,
+            refresh_all_agent_usage,
+            route_agent_account,
+            list_agent_dialogues,
+            run_agent_dialogue,
             update_tray_summary,
             window_minimize,
             window_toggle_maximize,

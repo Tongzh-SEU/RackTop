@@ -501,3 +501,175 @@ export interface ManagedRunRemoteStatus {
   status: 'running' | 'exited' | 'unknown'
   exitCode?: number | null
 }
+
+export type AgentProtocol = 'openai_compatible' | 'anthropic' | 'gemini'
+export type AgentVendor = 'codex' | 'antigravity'
+export type AgentAuthMode = 'api_key' | 'oauth_profile' | 'local_cli'
+export type AgentUsageSource = 'local_session_dir' | 'usage_api' | 'metered_only'
+export type AgentRoutingMode = 'auto_quota' | 'manual'
+export type AgentDialogueMode = 'master_delegate' | 'peer_dialogue'
+
+export interface AgentModelQuota {
+  model: string
+  remainingFraction: number
+  usedPercent: number
+  resetAt?: number | null
+}
+
+export interface AgentAccountConfig {
+  id: string
+  name: string
+  vendor: AgentVendor
+  authMode: AgentAuthMode
+  protocol: AgentProtocol
+  baseUrl: string
+  model: string
+  usageSource: AgentUsageSource
+  sessionDir?: string | null
+  usageApiUrl?: string | null
+  apiKeyEnvVar?: string | null
+  hasApiKey: boolean
+  apiKeyPreview?: string | null
+  capabilityTags: string[]
+  priority: number
+  monthlyBudgetUsd: number
+  windowTokenLimit: number
+  enabled: boolean
+  sessionUsedPercent: number
+  weeklyUsedPercent: number
+  remainingPercent: number
+  sessionResetAt?: number | null
+  weeklyResetAt?: number | null
+  inputTokens: number
+  outputTokens: number
+  cachedTokens: number
+  estimatedCostUsd: number
+  modelQuotas: AgentModelQuota[]
+  healthStatus: 'healthy' | 'low_quota' | 'exhausted' | 'error' | 'unknown' | string
+  lastSyncedAt?: number | null
+  lastError?: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface AgentAccountDraft {
+  id?: string
+  name: string
+  vendor: AgentVendor
+  authMode: AgentAuthMode
+  protocol: AgentProtocol
+  baseUrl: string
+  model: string
+  usageSource: AgentUsageSource
+  sessionDir?: string | null
+  usageApiUrl?: string | null
+  apiKey?: string | null
+  clearApiKey?: boolean
+  apiKeyEnvVar?: string | null
+  capabilityTags: string[]
+  priority: number
+  monthlyBudgetUsd: number
+  windowTokenLimit: number
+  enabled: boolean
+}
+
+export interface AgentVendorUsageSummary {
+  vendor: AgentVendor | string
+  accountCount: number
+  enabledCount: number
+  healthyCount: number
+  avgRemainingPercent: number
+  maxRemainingPercent: number
+  totalInputTokens: number
+  totalOutputTokens: number
+  totalCachedTokens: number
+  totalCostUsd: number
+  recommendedAccountId?: string | null
+  recommendedAccountName?: string | null
+}
+
+export interface AgentUsageSummary {
+  generatedAt: number
+  vendors: AgentVendorUsageSummary[]
+  accounts: AgentAccountConfig[]
+  totalTokens: number
+  totalCostUsd: number
+  bestCodexAccountId?: string | null
+  bestAntigravityAccountId?: string | null
+  bestOverallAccountId?: string | null
+}
+
+export interface AgentRouteRequest {
+  preferredVendor?: AgentVendor | null
+  preferredAccountId?: string | null
+  routingMode: AgentRoutingMode
+  taskRole?: string | null
+  minRemainingPercent?: number | null
+}
+
+export interface AgentRouteDecision {
+  account: AgentAccountConfig
+  routingMode: AgentRoutingMode | string
+  score: number
+  reason: string
+}
+
+export interface AgentSubtaskSpec {
+  title: string
+  targetVendor: 'auto' | AgentVendor
+  accountId?: string | null
+  instruction: string
+}
+
+export interface AgentDialogueTurn {
+  id: string
+  round: number
+  speakerRole: 'master' | 'subagent' | 'codex' | 'antigravity' | 'synthesis' | string
+  vendor: string
+  accountId: string
+  accountName: string
+  model: string
+  routingReason: string
+  taskTitle: string
+  prompt: string
+  response: string
+  inputTokens: number
+  outputTokens: number
+  estimatedCostUsd: number
+  latencyMs: number
+  ok: boolean
+  error?: string | null
+  createdAt: number
+}
+
+export interface AgentDialogueSession {
+  id: string
+  title: string
+  mode: AgentDialogueMode | string
+  routingMode: AgentRoutingMode | string
+  masterAccountId?: string | null
+  codexAccountId?: string | null
+  antigravityAccountId?: string | null
+  projectId?: string | null
+  goal: string
+  status: 'running' | 'completed' | 'failed' | string
+  turns: AgentDialogueTurn[]
+  finalSummary?: string | null
+  totalTokens: number
+  totalCostUsd: number
+  createdAt: number
+  finishedAt?: number | null
+}
+
+export interface AgentDialogueRequest {
+  title?: string | null
+  mode: AgentDialogueMode
+  routingMode: AgentRoutingMode
+  masterAccountId?: string | null
+  codexAccountId?: string | null
+  antigravityAccountId?: string | null
+  projectId?: string | null
+  goal: string
+  rounds?: number
+  subtasks?: AgentSubtaskSpec[]
+}
